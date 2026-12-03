@@ -4,7 +4,7 @@
       <h1 id="orders-title">Sales orders</h1>
       <p>Create, retrieve, update due date, or cancel an order.</p>
     </div>
-    <p-button label="New order" icon="pi pi-plus" [disabled]="!canUse()" (onClick)="newOrder()" />
+    <p-button label="New order" icon="pi pi-plus" [disabled]="!canWrite()" (onClick)="newOrder()" />
   </div>
 
   <form class="order-toolbar" (submit)="lookup($event)" aria-label="Find sales order">
@@ -15,15 +15,16 @@
       label="Open"
       icon="pi pi-search"
       [loading]="loading()"
-      [disabled]="!canUse() || loading()"
+      [disabled]="!canRead() || loading()"
     />
   </form>
 
-  @if (!canUse()) {
+  @if (!canRead()) {
     <p class="profile-note">Sales order access is disabled by the current SAP profile.</p>
   } @else if (testScope(); as scope) {
     <p class="profile-note">
-      One test order per host session · {{ scope.customerCode }} · {{ scope.itemCode }} · quantity 1
+      Changes are limited to one test order per host session · {{ scope.customerCode }} ·
+      {{ scope.itemCode }} · quantity 1
     </p>
   }
   @if (notice(); as message) {
@@ -71,7 +72,7 @@
             pInputText
             type="date"
             [formControl]="dueDate"
-            [readOnly]="!canUse()"
+            [readOnly]="!canWrite() || (!creating() && order()?.status !== 'Open')"
           />
         </label>
       </div>
@@ -140,7 +141,7 @@
               [readOnly]="!!testScope()"
             />
           </label>
-          <p-button type="submit" label="Add line" icon="pi pi-plus" [disabled]="!canUse()" />
+          <p-button type="submit" label="Add line" icon="pi pi-plus" [disabled]="!canWrite()" />
         </form>
       }
 
@@ -150,22 +151,22 @@
             label="Create order"
             icon="pi pi-check"
             [loading]="loading()"
-            [disabled]="!canUse() || !lines().length"
+            [disabled]="!canWrite() || !lines().length"
             (onClick)="saveNew()"
           />
           <p-button label="Discard" [text]="true" (onClick)="reset()" />
-        } @else if (order()) {
+        } @else if (order()?.status === 'Open' && canWrite()) {
           <p-button
             label="Update due date"
             icon="pi pi-calendar"
-            [disabled]="!canUse()"
+            [disabled]="!canWrite()"
             (onClick)="updateDueDate()"
           />
           <p-button
             [label]="confirmCancel() ? 'Confirm cancellation' : 'Cancel order'"
             severity="danger"
             [text]="true"
-            [disabled]="!canUse()"
+            [disabled]="!canWrite()"
             (onClick)="cancelOrder()"
           />
           @if (confirmCancel()) {

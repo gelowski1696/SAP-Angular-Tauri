@@ -7,6 +7,7 @@ param(
     [switch] $ReplaceExistingProfile,
     [switch] $ApproveExpandedReadScope,
     [switch] $ApproveSingleSalesOrderTest,
+    [switch] $ApproveAllSalesOrderReads,
     [switch] $UseEnv,
     [string] $SalesOrderCustomerCode = '',
     [string] $SalesOrderItemCode = '',
@@ -21,8 +22,9 @@ $addonConfig = Get-AddonConfig -Path $AddonConfigPath
 if (-not $ValidateOnly -and -not $ApproveLiveScope) {
     throw "Explicit -ApproveLiveScope is required for $($addonConfig.companyDatabase)/$($addonConfig.smokeItemCode) UI/DI attachment, IPC, temporary menu, and read-only item retrieval."
 }
-if ($ApproveExpandedReadScope -xor $ApproveSingleSalesOrderTest) {
-    throw 'Expanded item reads and the single sales-order test must be approved together for this profile format.'
+if ($ApproveExpandedReadScope -ne ($ApproveSingleSalesOrderTest -or $ApproveAllSalesOrderReads) -or
+    ($ApproveSingleSalesOrderTest -and $ApproveAllSalesOrderReads)) {
+    throw 'Choose either the single-order test or company-wide read-only orders with expanded item reads.'
 }
 if ($ApproveSingleSalesOrderTest -and (
     $SalesOrderCustomerCode -cnotmatch '^[A-Za-z0-9_-]{1,15}$' -or
@@ -210,6 +212,15 @@ try {
             'ItemMasterWritesApproved=false'
         )
     }
+    elseif ($ApproveAllSalesOrderReads) {
+        $lines += @(
+            'ItemReadScope=ALL',
+            'SalesOrderReadApproved=true',
+            'SalesOrderReadScope=ALL',
+            'SalesOrderWriteApproved=false',
+            'ItemMasterWritesApproved=false'
+        )
+    }
     $clearBytes = [Text.UTF8Encoding]::new($false).GetBytes(($lines -join "`n"))
     $protectedBytes = [Security.Cryptography.ProtectedData]::Protect(
         $clearBytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
@@ -233,7 +244,11 @@ try {
     else {
         [IO.File]::Move($temporaryProfile, $profilePath)
     }
-    $scope = if ($ApproveSingleSalesOrderTest) { 'all item codes; one sales order with configured customer/item' } else { "item $($addonConfig.smokeItemCode); read-only" }
+    $scope = if ($ApproveAllSalesOrderReads) {
+        'all item codes and sales orders (read-only); item and order writes disabled'
+    } elseif ($ApproveSingleSalesOrderTest) {
+        'all item codes; one sales order with configured customer/item'
+    } else { "item $($addonConfig.smokeItemCode); read-only" }
     Write-Output "Packaged live profile provisioning: PASS; current Windows user only; company=$($addonConfig.companyDatabase); scope=$scope."
     Write-Output 'SAP attachment and Extension Manager import: NOT RUN'
 }

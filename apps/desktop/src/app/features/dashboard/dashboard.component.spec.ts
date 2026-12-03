@@ -12,6 +12,7 @@ const connected: ConnectionStatus = {
   authenticated: true,
   crudAuthorized: false,
   salesOrderAuthorized: false,
+  salesOrderReadAuthorized: false,
   salesOrderCustomerCode: null,
   salesOrderItemCode: null,
   mode: 'LIVE',

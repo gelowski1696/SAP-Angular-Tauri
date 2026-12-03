@@ -21,6 +21,7 @@ function status(salesOrderAuthorized: boolean): ConnectionStatus {
     authenticated: true,
     crudAuthorized: false,
     salesOrderAuthorized,
+    salesOrderReadAuthorized: salesOrderAuthorized,
     salesOrderCustomerCode: null,
     salesOrderItemCode: null,
     mode: 'LIVE',
@@ -79,6 +80,23 @@ describe('SalesOrdersComponent', () => {
     expect(component.creating()).toBe(false);
     expect(getSalesOrder).not.toHaveBeenCalled();
     expect(createSalesOrder).not.toHaveBeenCalled();
+  });
+
+  it('opens an existing order under read-only company scope without enabling changes', async () => {
+    connection.set({ ...status(false), salesOrderReadAuthorized: true });
+    fixture.detectChanges();
+    component.docEntry.setValue(24);
+    await component.lookup();
+    expect(getSalesOrder).toHaveBeenCalledWith(24);
+    expect(component.order()?.docEntry).toBe(24);
+    component.newOrder();
+    expect(component.creating()).toBe(false);
+    component.dueDate.setValue('2027-01-20');
+    await component.updateDueDate();
+    await component.cancelOrder();
+    expect(createSalesOrder).not.toHaveBeenCalled();
+    expect(updateSalesOrder).not.toHaveBeenCalled();
+    expect(cancelSalesOrder).not.toHaveBeenCalled();
   });
 
   it('prefills and enforces the packaged one-line order scope', () => {

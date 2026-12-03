@@ -40,7 +40,16 @@ impl AppError {
     pub fn write_not_authorized() -> Self {
         Self {
             code: "WRITE_NOT_AUTHORIZED",
-            message: "Item and sales order changes are disabled by the current SAP profile.".into(),
+            message: "This operation is outside the approved SAP profile.".into(),
+        }
+    }
+
+    pub fn order_not_in_session() -> Self {
+        Self {
+            code: "ORDER_NOT_IN_SESSION",
+            message:
+                "This operation is limited to a sales order created in the current host session."
+                    .into(),
         }
     }
 
@@ -129,6 +138,9 @@ impl AppError {
     }
 
     pub fn from_host_failure(code: &str, diagnostic_code: &str) -> Self {
+        if code == "ACCESS_DENIED" && diagnostic_code == "IPC_ORDER_NOT_IN_SESSION" {
+            return Self::order_not_in_session();
+        }
         if code == "SDK_ERROR" {
             let safe_diagnostic = diagnostic_code.len() <= 80
                 && diagnostic_code.starts_with("SDK_")
@@ -200,6 +212,13 @@ mod tests {
             AppError::from_protocol("ACCESS_DENIED").code,
             "UNAUTHORIZED_ITEM"
         );
+    }
+
+    #[test]
+    fn out_of_session_order_has_a_specific_read_error() {
+        let mapped = AppError::from_host_failure("ACCESS_DENIED", "IPC_ORDER_NOT_IN_SESSION");
+        assert_eq!(mapped.code, "ORDER_NOT_IN_SESSION");
+        assert!(mapped.message.contains("current host session"));
     }
 
     #[test]

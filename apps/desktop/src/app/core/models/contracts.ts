@@ -11,6 +11,7 @@ export interface ConnectionStatus {
   authenticated: boolean;
   crudAuthorized: boolean;
   salesOrderAuthorized: boolean;
+  salesOrderReadAuthorized: boolean;
   salesOrderCustomerCode: string | null;
   salesOrderItemCode: string | null;
   mode: RuntimeMode;
@@ -107,6 +108,7 @@ export type AppErrorCode =
   | 'NOT_CONNECTED'
   | 'ITEM_NOT_FOUND'
   | 'ORDER_NOT_FOUND'
+  | 'ORDER_NOT_IN_SESSION'
   | 'WRITE_NOT_AUTHORIZED'
   | 'HOST_UNAVAILABLE'
   | 'HOST_DISCONNECTED'

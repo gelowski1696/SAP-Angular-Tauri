@@ -159,6 +159,7 @@ namespace SapHost.App
                             authorization.ExpectedCompany,
                             authorization.ExpectedItemCode,
                             packagedProfile?.AllItemReads ?? false,
+                            packagedProfile?.AllSalesOrderReads ?? false,
                             packagedProfile?.SalesOrderCustomerCode,
                             packagedProfile?.SalesOrderItemCode));
                         ipcServer.Start();

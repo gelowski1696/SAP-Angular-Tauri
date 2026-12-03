@@ -15,6 +15,7 @@ namespace SapHost.App
         private readonly string expectedCompany;
         private readonly string allowedItemCode;
         private readonly bool allItemReads;
+        private readonly bool allSalesOrderReads;
         private readonly string salesOrderCustomerCode;
         private readonly string salesOrderItemCode;
         private int createdOrderDocEntry;
@@ -29,6 +30,7 @@ namespace SapHost.App
             string expectedCompany,
             string allowedItemCode,
             bool allItemReads,
+            bool allSalesOrderReads,
             string salesOrderCustomerCode,
             string salesOrderItemCode)
         {
@@ -40,6 +42,7 @@ namespace SapHost.App
             this.expectedCompany = expectedCompany ?? throw new ArgumentNullException(nameof(expectedCompany));
             this.allowedItemCode = allowedItemCode ?? throw new ArgumentNullException(nameof(allowedItemCode));
             this.allItemReads = allItemReads;
+            this.allSalesOrderReads = allSalesOrderReads;
             this.salesOrderCustomerCode = salesOrderCustomerCode;
             this.salesOrderItemCode = salesOrderItemCode;
         }
@@ -97,8 +100,20 @@ namespace SapHost.App
         public HostResult<string> CreateItem(ItemDraft draft) => WriteDenied<string>();
         public HostResult<bool> UpdateItem(ItemDraft draft) => WriteDenied<bool>();
         public HostResult<bool> RemoveItem(string itemCode) => WriteDenied<bool>();
-        public HostResult<SalesOrderInfo> GetSalesOrder(int docEntry) =>
-            RunOrder(() => crud.GetSalesOrder(session, docEntry), docEntry);
+        public HostResult<SalesOrderInfo> GetSalesOrder(int docEntry)
+        {
+            if (!allSalesOrderReads && !SalesOrderAuthorized)
+                return WriteDenied<SalesOrderInfo>();
+            if (!SalesOrderScopePolicy.CanRead(allSalesOrderReads, createdOrderDocEntry, docEntry))
+                return OrderNotInSession<SalesOrderInfo>();
+            return dispatcher.InvokeAsync(() =>
+            {
+                HostResult<CompanyInfo> company = VerifiedCompany();
+                return company.IsSuccess
+                    ? crud.GetSalesOrder(session, docEntry)
+                    : HostResult<SalesOrderInfo>.Failure(company.Error);
+            }).GetAwaiter().GetResult();
+        }
 
         public HostResult<int> CreateSalesOrder(SalesOrderDraft draft)
         {
@@ -129,8 +144,9 @@ namespace SapHost.App
 
         private HostResult<T> RunOrder<T>(Func<HostResult<T>> operation, int docEntry = 0)
         {
-            if (!SalesOrderAuthorized || (docEntry != 0 && docEntry != createdOrderDocEntry))
-                return WriteDenied<T>();
+            if (!SalesOrderAuthorized) return WriteDenied<T>();
+            if (docEntry != 0 && !SalesOrderScopePolicy.CanWrite(createdOrderDocEntry, docEntry))
+                return OrderNotInSession<T>();
             return dispatcher.InvokeAsync(() =>
             {
                 HostResult<CompanyInfo> company = VerifiedCompany();
@@ -142,6 +158,11 @@ namespace SapHost.App
             HostErrorCode.WriteNotAuthorized,
             "The requested operation is outside the approved live profile.",
             "IPC_CRUD_NOT_AUTHORIZED"));
+
+        private static HostResult<T> OrderNotInSession<T>() => HostResult<T>.Failure(new HostError(
+            HostErrorCode.AccessDenied,
+            "This operation is limited to a sales order created in the current host session.",
+            "IPC_ORDER_NOT_IN_SESSION"));
 
         public IDictionary<string, object> GetConnectionStatus()
         {
@@ -159,6 +180,7 @@ namespace SapHost.App
                 { "diApiConnected", authorized },
                 { "crudAuthorized", false },
                 { "salesOrderAuthorized", authorized && SalesOrderAuthorized },
+                { "salesOrderReadAuthorized", authorized && (allSalesOrderReads || SalesOrderAuthorized) },
                 { "salesOrderCustomerCode", authorized && SalesOrderAuthorized ? salesOrderCustomerCode : null },
                 { "salesOrderItemCode", authorized && SalesOrderAuthorized ? salesOrderItemCode : null },
                 { "sessionState", state },

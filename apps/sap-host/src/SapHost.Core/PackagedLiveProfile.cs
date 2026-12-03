@@ -25,14 +25,15 @@ namespace SapHost.Core
         };
 
         private PackagedLiveProfile(string hostSha256, string companionSha256, string identifier,
-            LiveTestAuthorization authorization, bool allItemReads, string salesOrderCustomerCode,
-            string salesOrderItemCode)
+            LiveTestAuthorization authorization, bool allItemReads, bool allSalesOrderReads,
+            string salesOrderCustomerCode, string salesOrderItemCode)
         {
             HostSha256 = hostSha256;
             CompanionSha256 = companionSha256;
             AddonIdentifier = identifier;
             LiveAuthorization = authorization;
             AllItemReads = allItemReads;
+            AllSalesOrderReads = allSalesOrderReads;
             SalesOrderCustomerCode = salesOrderCustomerCode;
             SalesOrderItemCode = salesOrderItemCode;
         }
@@ -42,6 +43,7 @@ namespace SapHost.Core
         public string AddonIdentifier { get; }
         public LiveTestAuthorization LiveAuthorization { get; }
         public bool AllItemReads { get; }
+        public bool AllSalesOrderReads { get; }
         public bool SalesOrderTestAuthorized => SalesOrderCustomerCode != null && SalesOrderItemCode != null;
         public string SalesOrderCustomerCode { get; }
         public string SalesOrderItemCode { get; }
@@ -57,7 +59,7 @@ namespace SapHost.Core
         public static HostResult<PackagedLiveProfile> Parse(IEnumerable<string> source)
         {
             string[] lines = source?.Select(line => line?.Trim()).ToArray();
-            if (lines == null || (lines.Length != 17 && lines.Length != 23))
+            if (lines == null || (lines.Length != 17 && lines.Length != 22 && lines.Length != 23))
                 return Invalid("PACKAGED_PROFILE_FORMAT_INVALID");
             if (!string.Equals(lines[0], ExactApprovalLines[0], StringComparison.Ordinal))
                 return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
@@ -82,8 +84,20 @@ namespace SapHost.Core
             if (!authorization.IsSuccess || !authorization.Value.TemporaryMenuApproved)
                 return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
             bool allItemReads = false;
+            bool allSalesOrderReads = false;
             string customerCode = null;
             string itemCode = null;
+            if (lines.Length == 22)
+            {
+                if (lines[17] != "ItemReadScope=ALL" ||
+                    lines[18] != "SalesOrderReadApproved=true" ||
+                    lines[19] != "SalesOrderReadScope=ALL" ||
+                    lines[20] != "SalesOrderWriteApproved=false" ||
+                    lines[21] != "ItemMasterWritesApproved=false")
+                    return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
+                allItemReads = true;
+                allSalesOrderReads = true;
+            }
             if (lines.Length == 23)
             {
                 if (lines[17] != "ItemReadScope=ALL" ||
@@ -102,7 +116,7 @@ namespace SapHost.Core
             }
             return HostResult<PackagedLiveProfile>.Success(new PackagedLiveProfile(
                 hostHash, companionHash, checkedIdentifier.Value, authorization.Value,
-                allItemReads, customerCode, itemCode));
+                allItemReads, allSalesOrderReads, customerCode, itemCode));
         }
 
         private static string Extract(string line, string prefix) =>

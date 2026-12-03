@@ -18,6 +18,14 @@ describe('normalizeAppError', () => {
       message: 'SAP rejected the operation (SDK_ORDER_CREATE_-5002).',
     });
   });
+  it('keeps the session-scoped order error distinct from disabled writes', () => {
+    expect(
+      normalizeAppError({
+        code: 'ORDER_NOT_IN_SESSION',
+        message: 'This operation is limited to a sales order created in the current host session.',
+      }).code,
+    ).toBe('ORDER_NOT_IN_SESSION');
+  });
   it('sanitizes unknown or unstructured errors', () => {
     expect(normalizeAppError(new Error('internal stack detail'))).toEqual({
       code: 'BACKEND_UNAVAILABLE',

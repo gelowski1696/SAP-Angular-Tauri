@@ -39,6 +39,7 @@ namespace SapHost.Tests
             Run("Invalid add-on identifier", InvalidAddonIdentifier);
             Run("Valid packaged startup profile", ValidPackagedProfile);
             Run("Expanded packaged scope requires exact approvals", ExpandedPackagedScope);
+            Run("Sales-order read and write scopes remain separate", SalesOrderScope);
             Run("Configured packaged scope", ConfiguredPackagedScope);
             Run("Packaged profile rejects missing approval", PackagedProfileRejectsMissingApproval);
             Run("Packaged profile rejects changed digest", PackagedProfileRejectsChangedDigest);
@@ -247,7 +248,8 @@ namespace SapHost.Tests
             Assert(result.IsSuccess, "valid packaged profile was rejected");
             Assert(result.Value.LiveAuthorization.TemporaryMenuApproved, "menu approval was lost");
             Assert(result.Value.HostSha256.Length == 64, "host digest was lost");
-            Assert(!result.Value.AllItemReads && !result.Value.SalesOrderTestAuthorized,
+            Assert(!result.Value.AllItemReads && !result.Value.AllSalesOrderReads &&
+                !result.Value.SalesOrderTestAuthorized,
                 "legacy packaged profile expanded its scope");
         }
 
@@ -263,14 +265,52 @@ namespace SapHost.Tests
                 "ItemMasterWritesApproved=false"
             });
             HostResult<PackagedLiveProfile> valid = PackagedLiveProfile.Parse(lines);
-            Assert(valid.IsSuccess && valid.Value.AllItemReads && valid.Value.SalesOrderTestAuthorized &&
+            Assert(valid.IsSuccess && valid.Value.AllItemReads && !valid.Value.AllSalesOrderReads &&
+                valid.Value.SalesOrderTestAuthorized &&
                 valid.Value.SalesOrderCustomerCode == "C001" && valid.Value.SalesOrderItemCode == "ITEM-1",
                 "expanded scope was not parsed");
+            List<string> readOnly = ValidPackagedProfileLines();
+            readOnly.AddRange(new[] {
+                "ItemReadScope=ALL",
+                "SalesOrderReadApproved=true",
+                "SalesOrderReadScope=ALL",
+                "SalesOrderWriteApproved=false",
+                "ItemMasterWritesApproved=false"
+            });
+            HostResult<PackagedLiveProfile> allReads = PackagedLiveProfile.Parse(readOnly);
+            Assert(allReads.IsSuccess && allReads.Value.AllSalesOrderReads,
+                "explicit all-order read scope was not parsed");
+            Assert(!allReads.Value.SalesOrderTestAuthorized,
+                "all-order read scope also enabled sales-order writes");
+            readOnly[19] = "SalesOrderReadScope=PARTIAL";
+            Assert(!PackagedLiveProfile.Parse(readOnly).IsSuccess,
+                "unapproved sales-order read scope was accepted");
+            readOnly[19] = "SalesOrderReadScope=ALL";
+            readOnly[20] = "SalesOrderWriteApproved=true";
+            Assert(!PackagedLiveProfile.Parse(readOnly).IsSuccess,
+                "all-order read profile enabled writes");
             lines[19] = "SalesOrderWriteApproved=false";
             Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "missing write approval was accepted");
             lines[19] = "SalesOrderWriteApproved=true";
             lines[22] = "ItemMasterWritesApproved=true";
             Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "item-master writes were accepted");
+        }
+
+        private static void SalesOrderScope()
+        {
+            Assert(!SalesOrderScopePolicy.CanRead(false, 0, 5),
+                "legacy profile read an old order after restart");
+            Assert(SalesOrderScopePolicy.CanRead(false, 5, 5),
+                "legacy profile could not read its current order");
+            Assert(SalesOrderScopePolicy.CanRead(true, 0, 5) &&
+                SalesOrderScopePolicy.CanRead(true, 9, 5),
+                "explicit all-order reads were not allowed");
+            Assert(!SalesOrderScopePolicy.CanRead(true, 0, 0),
+                "all-order scope accepted an invalid DocEntry");
+            Assert(!SalesOrderScopePolicy.CanWrite(0, 5) &&
+                !SalesOrderScopePolicy.CanWrite(9, 5) &&
+                SalesOrderScopePolicy.CanWrite(5, 5),
+                "read scope widened the current-session write boundary");
         }
 
         private static void ConfiguredPackagedScope()

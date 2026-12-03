@@ -218,6 +218,7 @@ namespace SapHost.Ipc
                 { "diApiConnected", false },
                 { "crudAuthorized", true },
                 { "salesOrderAuthorized", true },
+                { "salesOrderReadAuthorized", true },
                 { "salesOrderCustomerCode", null },
                 { "salesOrderItemCode", null },
                 { "sessionState", valid ? "FAKE_READY" : "SESSION_INVALIDATED" },

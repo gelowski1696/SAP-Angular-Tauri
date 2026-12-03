@@ -25,7 +25,10 @@ import { TagModule } from 'primeng/tag';
 export class SalesOrdersComponent {
   private readonly sapClient = inject(SapClientService);
   private requestId = 0;
-  readonly canUse = computed(() => this.sapClient.connection?.()?.salesOrderAuthorized ?? false);
+  readonly canRead = computed(
+    () => this.sapClient.connection?.()?.salesOrderReadAuthorized ?? false,
+  );
+  readonly canWrite = computed(() => this.sapClient.connection?.()?.salesOrderAuthorized ?? false);
   readonly testScope = computed(() => {
     const status = this.sapClient.connection?.();
     return status?.salesOrderAuthorized &&
@@ -81,7 +84,7 @@ export class SalesOrdersComponent {
   }
 
   newOrder(): void {
-    if (!this.canUse()) return;
+    if (!this.canWrite()) return;
     this.reset();
     this.creating.set(true);
     const scope = this.testScope();
@@ -94,7 +97,7 @@ export class SalesOrdersComponent {
 
   async lookup(event?: Event): Promise<void> {
     event?.preventDefault();
-    if (!this.canUse() || this.loading()) return;
+    if (!this.canRead() || this.loading()) return;
     const entry = Number(this.docEntry.value);
     if (!Number.isSafeInteger(entry) || entry <= 0) {
       this.error.set({ code: 'INVALID_INPUT', message: 'Enter a valid DocEntry.' });
@@ -117,6 +120,7 @@ export class SalesOrdersComponent {
 
   addLine(event?: Event): void {
     event?.preventDefault();
+    if (!this.canWrite() || !this.creating() || this.loading()) return;
     const itemCode = this.lineItemCode.value.trim();
     const quantity = Number(this.lineQuantity.value);
     const scope = this.testScope();
@@ -149,11 +153,12 @@ export class SalesOrdersComponent {
   }
 
   removeLine(index: number): void {
+    if (!this.canWrite() || !this.creating() || this.loading()) return;
     this.lines.update((rows) => rows.filter((_, rowIndex) => rowIndex !== index));
   }
 
   async saveNew(): Promise<void> {
-    if (!this.canUse() || !this.creating() || this.loading()) return;
+    if (!this.canWrite() || !this.creating() || this.loading()) return;
     const cardCode = this.customerCode.value.trim();
     const dueDate = this.dueDate.value;
     if (
@@ -194,7 +199,7 @@ export class SalesOrdersComponent {
 
   async updateDueDate(): Promise<void> {
     const current = this.order();
-    if (!this.canUse() || !current || this.loading()) return;
+    if (!this.canWrite() || !current || current.status !== 'Open' || this.loading()) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(this.dueDate.value)) {
       this.error.set({ code: 'INVALID_INPUT', message: 'Enter a valid due date.' });
       return;
@@ -223,7 +228,7 @@ export class SalesOrdersComponent {
 
   async cancelOrder(): Promise<void> {
     const current = this.order();
-    if (!this.canUse() || !current || this.loading()) return;
+    if (!this.canWrite() || !current || current.status !== 'Open' || this.loading()) return;
     if (!this.confirmCancel()) {
       this.confirmCancel.set(true);
       return;
