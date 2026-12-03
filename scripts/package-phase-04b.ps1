@@ -75,7 +75,7 @@ $notice = @'
 SAP B1 Companion offline windowless staging artifact.
 This stage is not an installer or SAP-registered add-on.
 No SAP SDK binaries, startup values, credentials, or live authorization files are included.
-The packaged live profile permits only its approved company and item read. CRUD requests remain disabled.
+The protected packaged profile controls company and read scope. Offline packaging does not grant live access.
 '@
 [IO.File]::WriteAllText((Join-Path $stage 'PACKAGE-NOTICE.txt'), $notice.Trim() + "`n", [Text.UTF8Encoding]::new($false))
 

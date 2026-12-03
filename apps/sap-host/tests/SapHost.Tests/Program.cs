@@ -39,6 +39,8 @@ namespace SapHost.Tests
             Run("Invalid add-on identifier", InvalidAddonIdentifier);
             Run("Valid packaged startup profile", ValidPackagedProfile);
             Run("Expanded packaged scope requires exact approvals", ExpandedPackagedScope);
+            Run("Runtime company profile requires exact read-only scope", RuntimeCompanyProfile);
+            Run("Runtime company profile rejects invalid allowlist", RuntimeCompanyProfileRejectsInvalidScope);
             Run("Sales-order read and write scopes remain separate", SalesOrderScope);
             Run("Configured packaged scope", ConfiguredPackagedScope);
             Run("Packaged profile rejects missing approval", PackagedProfileRejectsMissingApproval);
@@ -294,6 +296,60 @@ namespace SapHost.Tests
             lines[19] = "SalesOrderWriteApproved=true";
             lines[22] = "ItemMasterWritesApproved=true";
             Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "item-master writes were accepted");
+        }
+
+        private static List<string> RuntimeCompanyProfileLines()
+        {
+            List<string> lines = ValidPackagedProfileLines();
+            lines[16] = "AddonIdentifier=";
+            lines.AddRange(new[] {
+                "ItemReadScope=ALL",
+                "SalesOrderReadApproved=true",
+                "SalesOrderReadScope=ALL",
+                "SalesOrderWriteApproved=false",
+                "ItemMasterWritesApproved=false",
+                "CompanySelection=RUNTIME_ALLOWLIST",
+                "AllowedCompanies=TEST_COMPANY,SECOND_COMPANY",
+                "UiIdentifierMode=OMIT"
+            });
+            return lines;
+        }
+
+        private static void RuntimeCompanyProfile()
+        {
+            HostResult<PackagedLiveProfile> result = PackagedLiveProfile.Parse(RuntimeCompanyProfileLines());
+            Assert(result.IsSuccess, "runtime company profile was rejected");
+            Assert(result.Value.RuntimeCompanyScope && result.Value.OmitUiIdentifier &&
+                result.Value.AddonIdentifier == string.Empty, "identifier omission was not retained");
+            Assert(result.Value.RuntimeAllowedCompanies.SequenceEqual(new[] { "TEST_COMPANY", "SECOND_COMPANY" }),
+                "company allowlist was changed");
+            Assert(result.Value.AllItemReads && result.Value.AllSalesOrderReads &&
+                !result.Value.SalesOrderTestAuthorized, "runtime profile enabled writes or lost read scope");
+            List<string> legacy = ValidPackagedProfileLines();
+            legacy[16] = "AddonIdentifier=";
+            Assert(!PackagedLiveProfile.Parse(legacy).IsSuccess,
+                "legacy profile accepted an omitted identifier");
+        }
+
+        private static void RuntimeCompanyProfileRejectsInvalidScope()
+        {
+            List<string> lines = RuntimeCompanyProfileLines();
+            lines[23] = "AllowedCompanies=SECOND_COMPANY";
+            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "configured company was absent from allowlist");
+            lines[23] = "AllowedCompanies=TEST_COMPANY,TEST_COMPANY";
+            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "duplicate company was accepted");
+            lines[23] = "AllowedCompanies=TEST_COMPANY,BAD/COMPANY";
+            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "invalid company name was accepted");
+            lines[23] = "AllowedCompanies=TEST_COMPANY,SECOND_COMPANY";
+            lines[16] = "AddonIdentifier=test-only-identifier";
+            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess,
+                "runtime profile accepted an identifier despite omission mode");
+            lines[16] = "AddonIdentifier=";
+            lines[20] = "SalesOrderWriteApproved=true";
+            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "runtime profile enabled sales-order writes");
+            lines[20] = "SalesOrderWriteApproved=false";
+            lines[24] = "UiIdentifierMode=SET";
+            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "runtime profile accepted identifier mode change");
         }
 
         private static void SalesOrderScope()

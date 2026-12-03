@@ -8,6 +8,9 @@ param(
     [switch] $ApproveExpandedReadScope,
     [switch] $ApproveSingleSalesOrderTest,
     [switch] $ApproveAllSalesOrderReads,
+    [switch] $ApproveRuntimeCompanyScope,
+    [string[]] $AllowedCompanyDatabases = @(),
+    [switch] $OmitUiIdentifier,
     [switch] $UseEnv,
     [string] $SalesOrderCustomerCode = '',
     [string] $SalesOrderItemCode = '',
@@ -25,6 +28,24 @@ if (-not $ValidateOnly -and -not $ApproveLiveScope) {
 if ($ApproveExpandedReadScope -ne ($ApproveSingleSalesOrderTest -or $ApproveAllSalesOrderReads) -or
     ($ApproveSingleSalesOrderTest -and $ApproveAllSalesOrderReads)) {
     throw 'Choose either the single-order test or company-wide read-only orders with expanded item reads.'
+}
+if ($ApproveRuntimeCompanyScope -ne $OmitUiIdentifier) {
+    throw 'Runtime company selection and identifier omission must be explicitly approved together.'
+}
+if ($ApproveRuntimeCompanyScope -and (-not $ApproveAllSalesOrderReads -or
+    $ApproveSingleSalesOrderTest)) {
+    throw 'Runtime company selection is available only with the read-only all-order profile.'
+}
+if (-not $ApproveRuntimeCompanyScope -and $AllowedCompanyDatabases.Count -gt 0) {
+    throw 'AllowedCompanyDatabases requires -ApproveRuntimeCompanyScope.'
+}
+if ($ApproveRuntimeCompanyScope) {
+    if ($AllowedCompanyDatabases.Count -lt 1 -or $AllowedCompanyDatabases.Count -gt 16 -or
+        @($AllowedCompanyDatabases | Where-Object { $_ -cnotmatch '^[A-Za-z0-9_]{1,128}$' }).Count -gt 0 -or
+        @($AllowedCompanyDatabases | Select-Object -Unique).Count -ne $AllowedCompanyDatabases.Count -or
+        $AllowedCompanyDatabases -cnotcontains $addonConfig.companyDatabase) {
+        throw 'Specify one to sixteen unique allowed company databases, including the configured test company.'
+    }
 }
 if ($ApproveSingleSalesOrderTest -and (
     $SalesOrderCustomerCode -cnotmatch '^[A-Za-z0-9_-]{1,15}$' -or
@@ -167,20 +188,25 @@ $pointer = [IntPtr]::Zero
 $identifier = $null
 $clearBytes = $null
 try {
-    if ($UseEnv) {
-        . (Join-Path $PSScriptRoot 'local-env.ps1')
-        $envValues = Get-LocalEnv -Path (Join-Path (Split-Path -Parent $PSScriptRoot) '.env')
-        try { $identifier = $envValues['SAP_B1_ADDON_IDENTIFIER'] }
-        finally { $envValues.Clear() }
+    if ($OmitUiIdentifier) {
+        $identifier = ''
     }
     else {
-        $secureIdentifier = Read-Host 'Paste the SAP Implementation Add-On Identifier (masked)' -AsSecureString
-        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureIdentifier)
-        $identifier = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
-    }
-    if ([string]::IsNullOrWhiteSpace($identifier) -or $identifier.Length -gt 1024 -or
-        $identifier.IndexOfAny([char[]](0..31)) -ge 0) {
-        throw 'The identifier is empty, too long, or contains a control character.'
+        if ($UseEnv) {
+            . (Join-Path $PSScriptRoot 'local-env.ps1')
+            $envValues = Get-LocalEnv -Path (Join-Path (Split-Path -Parent $PSScriptRoot) '.env')
+            try { $identifier = $envValues['SAP_B1_ADDON_IDENTIFIER'] }
+            finally { $envValues.Clear() }
+        }
+        else {
+            $secureIdentifier = Read-Host 'Paste the SAP Implementation Add-On Identifier (masked)' -AsSecureString
+            $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureIdentifier)
+            $identifier = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
+        }
+        if ([string]::IsNullOrWhiteSpace($identifier) -or $identifier.Length -gt 1024 -or
+            $identifier.IndexOfAny([char[]](0..31)) -ge 0) {
+            throw 'The identifier is empty, too long, or contains a control character.'
+        }
     }
     if (Get-Command Set-Clipboard -ErrorAction SilentlyContinue) { Set-Clipboard -Value $null }
     $lines = @(
@@ -220,6 +246,13 @@ try {
             'SalesOrderWriteApproved=false',
             'ItemMasterWritesApproved=false'
         )
+        if ($ApproveRuntimeCompanyScope) {
+            $lines += @(
+                'CompanySelection=RUNTIME_ALLOWLIST',
+                ('AllowedCompanies=' + ($AllowedCompanyDatabases -join ',')),
+                'UiIdentifierMode=OMIT'
+            )
+        }
     }
     $clearBytes = [Text.UTF8Encoding]::new($false).GetBytes(($lines -join "`n"))
     $protectedBytes = [Security.Cryptography.ProtectedData]::Protect(
@@ -244,12 +277,17 @@ try {
     else {
         [IO.File]::Move($temporaryProfile, $profilePath)
     }
-    $scope = if ($ApproveAllSalesOrderReads) {
+    $scope = if ($ApproveRuntimeCompanyScope) {
+        'runtime company allowlist; all item and sales-order reads; no writes; UI identifier omitted'
+    } elseif ($ApproveAllSalesOrderReads) {
         'all item codes and sales orders (read-only); item and order writes disabled'
     } elseif ($ApproveSingleSalesOrderTest) {
         'all item codes; one sales order with configured customer/item'
     } else { "item $($addonConfig.smokeItemCode); read-only" }
-    Write-Output "Packaged live profile provisioning: PASS; current Windows user only; company=$($addonConfig.companyDatabase); scope=$scope."
+    $companyScope = if ($ApproveRuntimeCompanyScope) {
+        $AllowedCompanyDatabases -join ','
+    } else { $addonConfig.companyDatabase }
+    Write-Output "Packaged live profile provisioning: PASS; current Windows user only; companies=$companyScope; scope=$scope."
     Write-Output 'SAP attachment and Extension Manager import: NOT RUN'
 }
 finally {

@@ -18,7 +18,9 @@ namespace SapHost.App
             bool enforcePackagedBuild = false,
             PackagedLiveProfile packagedProfile = null)
         {
-            if (authorization == null || string.IsNullOrWhiteSpace(addonIdentifier))
+            bool runtimeCompanyScope = packagedProfile?.RuntimeCompanyScope == true;
+            if (authorization == null ||
+                (string.IsNullOrWhiteSpace(addonIdentifier) && !runtimeCompanyScope))
             {
                 return (int)HostExitCode.UnauthorizedLiveStartup;
             }
@@ -45,7 +47,9 @@ namespace SapHost.App
                         phase4 == null ? (ICompanionLauncher)new LiveTestMenuObserver() : menuSink,
                         () => sessionEnded.Set(),
                         addonIdentifier,
-                        authorization.ExpectedCompany)).GetAwaiter().GetResult();
+                        authorization.ExpectedCompany,
+                        packagedProfile?.RuntimeAllowedCompanies,
+                        packagedProfile?.OmitUiIdentifier ?? false)).GetAwaiter().GetResult();
 
                     var timer = Stopwatch.StartNew();
                     HostResult<UiConnectionInfo> uiConnection = dispatcher.InvokeAsync(() =>
@@ -62,9 +66,11 @@ namespace SapHost.App
                         uiConnection.Value.DatabaseName,
                         timer.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
 
+                    string boundCompany = uiConnection.Value.DatabaseName;
+
                     timer.Restart();
                     HostResult<SessionContext> diConnection = dispatcher.InvokeAsync(() =>
-                        session.ConnectDi(authorization.ExpectedCompany)).GetAwaiter().GetResult();
+                        session.ConnectDi(boundCompany)).GetAwaiter().GetResult();
                     timer.Stop();
                     if (!diConnection.IsSuccess)
                     {
@@ -81,7 +87,7 @@ namespace SapHost.App
                     HostResult<CompanyInfo> company = dispatcher.InvokeAsync(() =>
                         readService.GetCompanyInfo(context)).GetAwaiter().GetResult();
                     if (!company.IsSuccess ||
-                        !string.Equals(company.Value.DatabaseName, authorization.ExpectedCompany, StringComparison.Ordinal))
+                        !string.Equals(company.Value.DatabaseName, boundCompany, StringComparison.Ordinal))
                     {
                         return ReportFailure(
                             "Company verification",
@@ -110,18 +116,25 @@ namespace SapHost.App
                         return (int)HostExitCode.LiveTestFailed;
                     }
 
-                    timer.Restart();
-                    HostResult<ItemInfo> item = dispatcher.InvokeAsync(() =>
-                        readService.GetItem(context, authorization.ExpectedItemCode)).GetAwaiter().GetResult();
-                    HostResult<ItemInfo> repeatedItem = dispatcher.InvokeAsync(() =>
-                        readService.GetItem(context, authorization.ExpectedItemCode)).GetAwaiter().GetResult();
-                    timer.Stop();
-                    if (!item.IsSuccess || !repeatedItem.IsSuccess)
+                    if (runtimeCompanyScope)
                     {
-                        return ReportFailure("Read-only item lookup", item.Error ?? repeatedItem.Error);
+                        Console.WriteLine("Read-only item startup lookup: NOT RUN (runtime company selection).");
                     }
+                    else
+                    {
+                        timer.Restart();
+                        HostResult<ItemInfo> item = dispatcher.InvokeAsync(() =>
+                            readService.GetItem(context, authorization.ExpectedItemCode)).GetAwaiter().GetResult();
+                        HostResult<ItemInfo> repeatedItem = dispatcher.InvokeAsync(() =>
+                            readService.GetItem(context, authorization.ExpectedItemCode)).GetAwaiter().GetResult();
+                        timer.Stop();
+                        if (!item.IsSuccess || !repeatedItem.IsSuccess)
+                        {
+                            return ReportFailure("Read-only item lookup", item.Error ?? repeatedItem.Error);
+                        }
 
-                    PrintItem(item.Value, timer.ElapsedMilliseconds);
+                        PrintItem(item.Value, timer.ElapsedMilliseconds);
+                    }
 
                     if (packagedProfile?.SalesOrderTestAuthorized == true)
                     {
@@ -156,7 +169,7 @@ namespace SapHost.App
                             readService,
                             new SapCrudService(lifecycle, session),
                             context,
-                            authorization.ExpectedCompany,
+                            boundCompany,
                             authorization.ExpectedItemCode,
                             packagedProfile?.AllItemReads ?? false,
                             packagedProfile?.AllSalesOrderReads ?? false,
@@ -164,7 +177,8 @@ namespace SapHost.App
                             packagedProfile?.SalesOrderItemCode));
                         ipcServer.Start();
                         Console.WriteLine("Authenticated local IPC: PASS; protocol=" + IpcProtocol.Version +
-                            "; scope=" + authorization.ExpectedCompany + "/" + authorization.ExpectedItemCode + ".");
+                            "; company=" + boundCompany + "; itemScope=" +
+                            (packagedProfile?.AllItemReads == true ? "ALL" : authorization.ExpectedItemCode) + ".");
                     }
                     else
                     {

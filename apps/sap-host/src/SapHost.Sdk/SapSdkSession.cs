@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using SapHost.Core;
 
@@ -16,6 +17,9 @@ namespace SapHost.Sdk
         private readonly Action sessionEnded;
         private readonly string addonIdentifier;
         private readonly string expectedCompany;
+        private readonly HashSet<string> runtimeAllowedCompanies;
+        private readonly bool omitUiIdentifier;
+        private string boundCompany;
         private SAPbouiCOM.SboGuiApi guiApi;
         private SAPbouiCOM.Application application;
         private SAPbobsCOM.Company diCompany;
@@ -32,21 +36,33 @@ namespace SapHost.Sdk
             ICompanionLauncher companionLauncher,
             Action sessionEnded,
             string addonIdentifier,
-            string expectedCompany)
+            string expectedCompany,
+            IEnumerable<string> runtimeAllowedCompanies = null,
+            bool omitUiIdentifier = false)
         {
             this.dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
             this.lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
             this.companionLauncher = companionLauncher ?? throw new ArgumentNullException(nameof(companionLauncher));
             this.sessionEnded = sessionEnded ?? throw new ArgumentNullException(nameof(sessionEnded));
-            HostResult<string> identifier = SapAddonIdentifierValidator.Validate(addonIdentifier);
-            if (!identifier.IsSuccess)
+            if (!omitUiIdentifier && !SapAddonIdentifierValidator.Validate(addonIdentifier).IsSuccess)
             {
                 throw new ArgumentException("A valid SAP add-on identifier is required.", nameof(addonIdentifier));
             }
-
-            this.addonIdentifier = identifier.Value;
+            if (omitUiIdentifier && (addonIdentifier != null || runtimeAllowedCompanies == null))
+                throw new ArgumentException("Identifier omission requires a runtime company allowlist.");
+            if (!omitUiIdentifier && runtimeAllowedCompanies != null)
+                throw new ArgumentException("Runtime company selection requires identifier omission.");
+            this.addonIdentifier = addonIdentifier;
+            this.omitUiIdentifier = omitUiIdentifier;
+            this.runtimeAllowedCompanies = runtimeAllowedCompanies == null ? null :
+                new HashSet<string>(runtimeAllowedCompanies, StringComparer.Ordinal);
+            if (this.runtimeAllowedCompanies != null && this.runtimeAllowedCompanies.Count == 0)
+                throw new ArgumentException("At least one runtime company is required.");
             this.expectedCompany = !string.IsNullOrWhiteSpace(expectedCompany)
                 ? expectedCompany : throw new ArgumentException("Expected company is required.", nameof(expectedCompany));
+            if (this.runtimeAllowedCompanies != null && !this.runtimeAllowedCompanies.Contains(expectedCompany))
+                throw new ArgumentException("The configured company must be in the runtime allowlist.");
+            boundCompany = expectedCompany;
         }
 
         public string CleanupDiagnosticCode => cleanupDiagnosticCode;
@@ -83,7 +99,7 @@ namespace SapHost.Sdk
                 lifecycle.TransitionTo(HostLifecycleState.Connecting);
 
                 guiApi = new SAPbouiCOM.SboGuiApi();
-                guiApi.AddonIdentifier = addonIdentifier;
+                if (!omitUiIdentifier) guiApi.AddonIdentifier = addonIdentifier;
                 guiApi.Connect(sapStartupArgument);
                 application = guiApi.GetApplication(-1);
                 SubscribeApplicationEvents();
@@ -93,12 +109,16 @@ namespace SapHost.Sdk
                 {
                     uiCompany = application.Company;
                     string databaseName = uiCompany.DatabaseName;
-                    if (!string.Equals(databaseName, expectedCompany, StringComparison.Ordinal))
+                    if (runtimeAllowedCompanies == null
+                        ? !string.Equals(databaseName, expectedCompany, StringComparison.Ordinal)
+                        : !runtimeAllowedCompanies.Contains(databaseName))
                     {
                         MoveToFaulted();
                         CleanupSdkReferences();
                         return CompanyNotAuthorized<UiConnectionInfo>();
                     }
+
+                    boundCompany = databaseName;
 
                     return HostResult<UiConnectionInfo>.Success(new UiConnectionInfo(
                         uiCompany.Name,
@@ -120,7 +140,7 @@ namespace SapHost.Sdk
         public HostResult<SessionContext> ConnectDi(string expectedCompany)
         {
             dispatcher.AssertAccess();
-            if (!string.Equals(expectedCompany, this.expectedCompany, StringComparison.Ordinal))
+            if (!string.Equals(expectedCompany, boundCompany, StringComparison.Ordinal))
             {
                 return CompanyNotAuthorized<SessionContext>();
             }
@@ -491,7 +511,7 @@ namespace SapHost.Sdk
                     try
                     {
                         currentCompany = application.Company;
-                        if (!string.Equals(currentCompany.DatabaseName, expectedCompany, StringComparison.Ordinal))
+                        if (!string.Equals(currentCompany.DatabaseName, boundCompany, StringComparison.Ordinal))
                         {
                             InvalidateSession();
                             eventDiagnosticCode = "SDK_MENU_COMPANY_NOT_AUTHORIZED";

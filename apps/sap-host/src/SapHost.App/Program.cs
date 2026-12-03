@@ -51,8 +51,10 @@ namespace SapHost.App
                     return (int)HostExitCode.UnauthorizedLiveStartup;
                 }
                 Console.WriteLine("Packaged profile offline verification: PASS; scope=" +
-                    checkedProfile.Value.LiveAuthorization.ExpectedCompany + "/" +
-                    checkedProfile.Value.LiveAuthorization.ExpectedItemCode + ".");
+                    (checkedProfile.Value.RuntimeCompanyScope
+                        ? "runtime allowlist; read-only; UI identifier omitted"
+                        : checkedProfile.Value.LiveAuthorization.ExpectedCompany + "/" +
+                          checkedProfile.Value.LiveAuthorization.ExpectedItemCode) + ".");
                 Console.WriteLine("SAP COM activation: NOT PERFORMED");
                 return (int)HostExitCode.Success;
             }
@@ -127,8 +129,10 @@ namespace SapHost.App
                 return (int)HostExitCode.UnauthorizedLiveStartup;
             }
 
-            HostResult<string> addonIdentifier = SapAddonIdentifierValidator.Validate(
-                packaged ? profile.AddonIdentifier :
+            bool omitUiIdentifier = packaged && profile.OmitUiIdentifier;
+            HostResult<string> addonIdentifier = omitUiIdentifier
+                ? HostResult<string>.Success(null)
+                : SapAddonIdentifierValidator.Validate(packaged ? profile.AddonIdentifier :
                     Environment.GetEnvironmentVariable(AddonIdentifierEnvironmentVariable));
             if (!addonIdentifier.IsSuccess)
             {

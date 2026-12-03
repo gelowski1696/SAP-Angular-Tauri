@@ -26,7 +26,8 @@ namespace SapHost.Core
 
         private PackagedLiveProfile(string hostSha256, string companionSha256, string identifier,
             LiveTestAuthorization authorization, bool allItemReads, bool allSalesOrderReads,
-            string salesOrderCustomerCode, string salesOrderItemCode)
+            string salesOrderCustomerCode, string salesOrderItemCode,
+            string[] runtimeAllowedCompanies)
         {
             HostSha256 = hostSha256;
             CompanionSha256 = companionSha256;
@@ -36,6 +37,7 @@ namespace SapHost.Core
             AllSalesOrderReads = allSalesOrderReads;
             SalesOrderCustomerCode = salesOrderCustomerCode;
             SalesOrderItemCode = salesOrderItemCode;
+            RuntimeAllowedCompanies = runtimeAllowedCompanies;
         }
 
         public string HostSha256 { get; }
@@ -47,6 +49,9 @@ namespace SapHost.Core
         public bool SalesOrderTestAuthorized => SalesOrderCustomerCode != null && SalesOrderItemCode != null;
         public string SalesOrderCustomerCode { get; }
         public string SalesOrderItemCode { get; }
+        public string[] RuntimeAllowedCompanies { get; }
+        public bool RuntimeCompanyScope => RuntimeAllowedCompanies != null;
+        public bool OmitUiIdentifier => RuntimeCompanyScope;
 
         public override string ToString() =>
             "PackagedLiveProfile(Company=" + LiveAuthorization.ExpectedCompany +
@@ -59,7 +64,8 @@ namespace SapHost.Core
         public static HostResult<PackagedLiveProfile> Parse(IEnumerable<string> source)
         {
             string[] lines = source?.Select(line => line?.Trim()).ToArray();
-            if (lines == null || (lines.Length != 17 && lines.Length != 22 && lines.Length != 23))
+            if (lines == null || (lines.Length != 17 && lines.Length != 22 &&
+                lines.Length != 23 && lines.Length != 25))
                 return Invalid("PACKAGED_PROFILE_FORMAT_INVALID");
             if (!string.Equals(lines[0], ExactApprovalLines[0], StringComparison.Ordinal))
                 return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
@@ -71,9 +77,20 @@ namespace SapHost.Core
             string identifier = Extract(lines[16], "AddonIdentifier=");
             if (!IsSha256(hostHash) || !IsSha256(companionHash))
                 return Invalid("PACKAGED_PROFILE_DIGEST_INVALID");
-            HostResult<string> checkedIdentifier = SapAddonIdentifierValidator.Validate(identifier);
-            if (!checkedIdentifier.IsSuccess)
-                return Invalid("PACKAGED_PROFILE_IDENTIFIER_INVALID");
+            bool runtimeCompanyScope = lines.Length == 25;
+            if (runtimeCompanyScope)
+            {
+                if (identifier != string.Empty || lines[22] != "CompanySelection=RUNTIME_ALLOWLIST" ||
+                    lines[24] != "UiIdentifierMode=OMIT")
+                    return Invalid("PACKAGED_PROFILE_IDENTIFIER_INVALID");
+            }
+            else
+            {
+                HostResult<string> checkedIdentifier = SapAddonIdentifierValidator.Validate(identifier);
+                if (!checkedIdentifier.IsSuccess)
+                    return Invalid("PACKAGED_PROFILE_IDENTIFIER_INVALID");
+                identifier = checkedIdentifier.Value;
+            }
 
             var liveLines = new[]
             {
@@ -87,7 +104,8 @@ namespace SapHost.Core
             bool allSalesOrderReads = false;
             string customerCode = null;
             string itemCode = null;
-            if (lines.Length == 22)
+            string[] allowedCompanies = null;
+            if (lines.Length == 22 || runtimeCompanyScope)
             {
                 if (lines[17] != "ItemReadScope=ALL" ||
                     lines[18] != "SalesOrderReadApproved=true" ||
@@ -97,6 +115,18 @@ namespace SapHost.Core
                     return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
                 allItemReads = true;
                 allSalesOrderReads = true;
+                if (runtimeCompanyScope)
+                {
+                    string companyList = Extract(lines[23], "AllowedCompanies=");
+                    allowedCompanies = companyList?.Split(',');
+                    if (allowedCompanies == null || allowedCompanies.Length == 0 ||
+                        allowedCompanies.Length > 16 ||
+                        allowedCompanies.Any(value => value == null ||
+                            !Regex.IsMatch(value, "^[A-Za-z0-9_]{1,128}$", RegexOptions.CultureInvariant)) ||
+                        allowedCompanies.Distinct(StringComparer.Ordinal).Count() != allowedCompanies.Length ||
+                        !allowedCompanies.Contains(authorization.Value.ExpectedCompany, StringComparer.Ordinal))
+                        return Invalid("PACKAGED_PROFILE_COMPANY_SCOPE_INVALID");
+                }
             }
             if (lines.Length == 23)
             {
@@ -115,8 +145,8 @@ namespace SapHost.Core
                 allItemReads = true;
             }
             return HostResult<PackagedLiveProfile>.Success(new PackagedLiveProfile(
-                hostHash, companionHash, checkedIdentifier.Value, authorization.Value,
-                allItemReads, allSalesOrderReads, customerCode, itemCode));
+                hostHash, companionHash, identifier, authorization.Value,
+                allItemReads, allSalesOrderReads, customerCode, itemCode, allowedCompanies));
         }
 
         private static string Extract(string line, string prefix) =>
