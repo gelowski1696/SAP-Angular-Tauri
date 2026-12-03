@@ -10,6 +10,12 @@ The desktop has item and sales-order screens. Item lookup accepts any item code 
 
 The repository contains no SAP SDK binaries, SAP startup values, or credentials. Developers need their own licensed SAP Business One client and SDK installation for live development.
 
+### Why New order is disabled
+
+The runtime-company profile provisioned for version `0.2.0.5` is read-only. It contains `SalesOrderWriteApproved=false` and no approved customer/item pair. The host therefore returns `salesOrderAuthorized=false`; Angular disables **New order**, and the host rejects create, update, and cancel requests with `WRITE_NOT_AUTHORIZED` even if a client bypasses the button. The earlier single-order write test was a separate profile and does not carry over to this installation. Enabling a write workflow requires a separately defined profile scope, host checks, and live test authorization. A UI change alone cannot grant write access.
+
+For an example of extending this architecture with purchase-order create, due-date update, and cancellation, see [Adding purchase orders](docs/adding-purchase-orders.md). The example is implementation guidance; purchase-order operations are not enabled in this release.
+
 ## Prerequisites
 
 Use a Windows x64 development machine. Install:
