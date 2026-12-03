@@ -27,7 +27,7 @@ namespace SapHost.Core
         private PackagedLiveProfile(string hostSha256, string companionSha256, string identifier,
             LiveTestAuthorization authorization, bool allItemReads, bool allSalesOrderReads,
             string salesOrderCustomerCode, string salesOrderItemCode,
-            string[] runtimeAllowedCompanies)
+            string[] runtimeAllowedCompanies, bool allSalesOrderCreates)
         {
             HostSha256 = hostSha256;
             CompanionSha256 = companionSha256;
@@ -38,6 +38,7 @@ namespace SapHost.Core
             SalesOrderCustomerCode = salesOrderCustomerCode;
             SalesOrderItemCode = salesOrderItemCode;
             RuntimeAllowedCompanies = runtimeAllowedCompanies;
+            AllSalesOrderCreates = allSalesOrderCreates;
         }
 
         public string HostSha256 { get; }
@@ -52,6 +53,7 @@ namespace SapHost.Core
         public string[] RuntimeAllowedCompanies { get; }
         public bool RuntimeCompanyScope => RuntimeAllowedCompanies != null;
         public bool OmitUiIdentifier => RuntimeCompanyScope;
+        public bool AllSalesOrderCreates { get; }
 
         public override string ToString() =>
             "PackagedLiveProfile(Company=" + LiveAuthorization.ExpectedCompany +
@@ -65,7 +67,7 @@ namespace SapHost.Core
         {
             string[] lines = source?.Select(line => line?.Trim()).ToArray();
             if (lines == null || (lines.Length != 17 && lines.Length != 22 &&
-                lines.Length != 23 && lines.Length != 25))
+                lines.Length != 23 && lines.Length != 25 && lines.Length != 28))
                 return Invalid("PACKAGED_PROFILE_FORMAT_INVALID");
             if (!string.Equals(lines[0], ExactApprovalLines[0], StringComparison.Ordinal))
                 return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
@@ -77,7 +79,7 @@ namespace SapHost.Core
             string identifier = Extract(lines[16], "AddonIdentifier=");
             if (!IsSha256(hostHash) || !IsSha256(companionHash))
                 return Invalid("PACKAGED_PROFILE_DIGEST_INVALID");
-            bool runtimeCompanyScope = lines.Length == 25;
+            bool runtimeCompanyScope = lines.Length == 25 || lines.Length == 28;
             if (runtimeCompanyScope)
             {
                 if (identifier != string.Empty || lines[22] != "CompanySelection=RUNTIME_ALLOWLIST" ||
@@ -105,18 +107,24 @@ namespace SapHost.Core
             string customerCode = null;
             string itemCode = null;
             string[] allowedCompanies = null;
+            bool allSalesOrderCreates = lines.Length == 28;
             if (lines.Length == 22 || runtimeCompanyScope)
             {
                 if (lines[17] != "ItemReadScope=ALL" ||
                     lines[18] != "SalesOrderReadApproved=true" ||
                     lines[19] != "SalesOrderReadScope=ALL" ||
-                    lines[20] != "SalesOrderWriteApproved=false" ||
+                    lines[20] != (allSalesOrderCreates
+                        ? "SalesOrderWriteApproved=true" : "SalesOrderWriteApproved=false") ||
                     lines[21] != "ItemMasterWritesApproved=false")
                     return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
                 allItemReads = true;
                 allSalesOrderReads = true;
                 if (runtimeCompanyScope)
                 {
+                    if (allSalesOrderCreates && (lines[25] != "SalesOrderCreateScope=ALL" ||
+                        lines[26] != "SalesOrderUpdateApproved=false" ||
+                        lines[27] != "SalesOrderCancelApproved=false"))
+                        return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
                     string companyList = Extract(lines[23], "AllowedCompanies=");
                     allowedCompanies = companyList?.Split(',');
                     if (allowedCompanies == null || allowedCompanies.Length == 0 ||
@@ -146,7 +154,8 @@ namespace SapHost.Core
             }
             return HostResult<PackagedLiveProfile>.Success(new PackagedLiveProfile(
                 hostHash, companionHash, identifier, authorization.Value,
-                allItemReads, allSalesOrderReads, customerCode, itemCode, allowedCompanies));
+                allItemReads, allSalesOrderReads, customerCode, itemCode, allowedCompanies,
+                allSalesOrderCreates));
         }
 
         private static string Extract(string line, string prefix) =>

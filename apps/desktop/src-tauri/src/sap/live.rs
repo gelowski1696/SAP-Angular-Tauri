@@ -69,6 +69,7 @@ impl SapGateway for LiveSapGateway {
                     authenticated: status.authenticated,
                     crud_authorized: status.crud_authorized,
                     sales_order_authorized: status.sales_order_authorized,
+                    sales_order_modify_authorized: status.sales_order_modify_authorized,
                     sales_order_read_authorized: status.sales_order_read_authorized,
                     sales_order_customer_code: status.sales_order_customer_code,
                     sales_order_item_code: status.sales_order_item_code,
@@ -98,6 +99,7 @@ impl SapGateway for LiveSapGateway {
                 authenticated: false,
                 crud_authorized: false,
                 sales_order_authorized: false,
+                sales_order_modify_authorized: false,
                 sales_order_read_authorized: false,
                 sales_order_customer_code: None,
                 sales_order_item_code: None,
@@ -287,6 +289,8 @@ struct LiveConnectionStatus {
     crud_authorized: bool,
     #[serde(default)]
     sales_order_authorized: bool,
+    #[serde(default)]
+    sales_order_modify_authorized: bool,
     #[serde(default)]
     sales_order_read_authorized: bool,
     #[serde(default)]

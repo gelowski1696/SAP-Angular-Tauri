@@ -218,6 +218,7 @@ namespace SapHost.Ipc
                 { "diApiConnected", false },
                 { "crudAuthorized", true },
                 { "salesOrderAuthorized", true },
+                { "salesOrderModifyAuthorized", true },
                 { "salesOrderReadAuthorized", true },
                 { "salesOrderCustomerCode", null },
                 { "salesOrderItemCode", null },

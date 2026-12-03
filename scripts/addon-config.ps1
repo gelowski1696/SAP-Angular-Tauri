@@ -9,10 +9,9 @@ function Get-AddonConfig {
     $raw = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
     $config = $raw | ConvertFrom-Json
     $keys = @($config.PSObject.Properties.Name)
-    $expected = @('name', 'version', 'provider', 'namespace', 'contact',
-        'companyDatabase', 'smokeItemCode', 'sapBuild')
+    $expected = @('name', 'version', 'provider', 'namespace', 'contact', 'sapBuild')
     if ($keys.Count -ne $expected.Count -or @($keys | Where-Object { $expected -cnotcontains $_ }).Count -ne 0) {
-        throw 'Add-on configuration must contain only name, version, provider, namespace, contact, companyDatabase, smokeItemCode, and sapBuild.'
+        throw 'Add-on configuration must contain only name, version, provider, namespace, contact, and sapBuild.'
     }
     foreach ($key in $expected) {
         $value = $config.$key
@@ -43,14 +42,9 @@ function Get-AddonConfig {
         $config.contact -match '\.example(?=/|$)') {
         throw 'Set your real provider and contact before building an import package.'
     }
-    if ($config.companyDatabase -notmatch '^[A-Za-z0-9_]{1,128}$' -or
-        $config.smokeItemCode.Length -gt 50 -or
-        $config.smokeItemCode -match '[\x00-\x1F]' -or
-        $config.sapBuild -notmatch '^\d{1,3}\.\d{1,3}\.\d{1,5}$' -or
-        $config.companyDatabase -eq 'YOUR_TEST_COMPANY' -or
-        $config.smokeItemCode -eq 'YOUR_TEST_ITEM' -or
+    if ($config.sapBuild -notmatch '^\d{1,3}\.\d{1,3}\.\d{1,5}$' -or
         $config.sapBuild -eq '10.00.000') {
-        throw 'Set the tested company database, smoke item code, and SAP build in the local add-on configuration.'
+        throw 'Set the tested SAP build in the local add-on configuration.'
     }
     return $config
 }

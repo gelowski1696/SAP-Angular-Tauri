@@ -34,6 +34,7 @@ pub struct ConnectionStatus {
     pub authenticated: bool,
     pub crud_authorized: bool,
     pub sales_order_authorized: bool,
+    pub sales_order_modify_authorized: bool,
     pub sales_order_read_authorized: bool,
     pub sales_order_customer_code: Option<String>,
     pub sales_order_item_code: Option<String>,

@@ -72,7 +72,7 @@
             pInputText
             type="date"
             [formControl]="dueDate"
-            [readOnly]="!canWrite() || (!creating() && order()?.status !== 'Open')"
+            [readOnly]="creating() ? !canWrite() : !canModify() || order()?.status !== 'Open'"
           />
         </label>
       </div>
@@ -155,18 +155,18 @@
             (onClick)="saveNew()"
           />
           <p-button label="Discard" [text]="true" (onClick)="reset()" />
-        } @else if (order()?.status === 'Open' && canWrite()) {
+        } @else if (order()?.status === 'Open' && canModify()) {
           <p-button
             label="Update due date"
             icon="pi pi-calendar"
-            [disabled]="!canWrite()"
+            [disabled]="!canModify()"
             (onClick)="updateDueDate()"
           />
           <p-button
             [label]="confirmCancel() ? 'Confirm cancellation' : 'Cancel order'"
             severity="danger"
             [text]="true"
-            [disabled]="!canWrite()"
+            [disabled]="!canModify()"
             (onClick)="cancelOrder()"
           />
           @if (confirmCancel()) {

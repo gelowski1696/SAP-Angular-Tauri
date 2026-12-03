@@ -1,16 +1,16 @@
 [CmdletBinding()]
 param(
-    [string] $AddonConfigPath = ''
+    [Parameter(Mandatory = $true)] [string] $ExpectedCompanyDatabase
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
-if (-not $AddonConfigPath) { $AddonConfigPath = Join-Path $repositoryRoot 'addon.config.json' }
-. (Join-Path $PSScriptRoot 'addon-config.ps1')
 . (Join-Path $PSScriptRoot 'local-env.ps1')
-$config = Get-AddonConfig -Path $AddonConfigPath
+if ($ExpectedCompanyDatabase -cnotmatch '^[A-Za-z0-9_]{1,128}$') {
+    throw 'Provide a valid expected company database.'
+}
 
 $currentSession = (Get-Process -Id $PID).SessionId
 $sapClients = @(Get-Process -Name 'SAP Business One' -ErrorAction SilentlyContinue |
@@ -38,7 +38,7 @@ try {
     $application = $guiApi.GetApplication(-1)
     $company = $application.Company
     $database = [string] $company.DatabaseName
-    if ($database -cne $config.companyDatabase) {
+    if ($database -cne $ExpectedCompanyDatabase) {
         throw 'UI API attached to a company outside the configured test scope.'
     }
     Write-Output "UI API without AddonIdentifier: PASS; company=$database."

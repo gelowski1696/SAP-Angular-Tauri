@@ -41,6 +41,7 @@ namespace SapHost.Tests
             Run("Expanded packaged scope requires exact approvals", ExpandedPackagedScope);
             Run("Runtime company profile requires exact read-only scope", RuntimeCompanyProfile);
             Run("Runtime company profile rejects invalid allowlist", RuntimeCompanyProfileRejectsInvalidScope);
+            Run("Runtime sales-order creation requires exact scope", RuntimeSalesOrderCreateScope);
             Run("Sales-order read and write scopes remain separate", SalesOrderScope);
             Run("Configured packaged scope", ConfiguredPackagedScope);
             Run("Packaged profile rejects missing approval", PackagedProfileRejectsMissingApproval);
@@ -350,6 +351,29 @@ namespace SapHost.Tests
             lines[20] = "SalesOrderWriteApproved=false";
             lines[24] = "UiIdentifierMode=SET";
             Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "runtime profile accepted identifier mode change");
+        }
+
+        private static void RuntimeSalesOrderCreateScope()
+        {
+            List<string> lines = RuntimeCompanyProfileLines();
+            lines[20] = "SalesOrderWriteApproved=true";
+            lines.AddRange(new[] {
+                "SalesOrderCreateScope=ALL",
+                "SalesOrderUpdateApproved=false",
+                "SalesOrderCancelApproved=false"
+            });
+            HostResult<PackagedLiveProfile> result = PackagedLiveProfile.Parse(lines);
+            Assert(result.IsSuccess && result.Value.AllSalesOrderCreates &&
+                !result.Value.SalesOrderTestAuthorized && result.Value.AllSalesOrderReads,
+                "create-only runtime scope was rejected or widened");
+            lines[26] = "SalesOrderUpdateApproved=true";
+            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "update was enabled by create scope");
+            lines[26] = "SalesOrderUpdateApproved=false";
+            lines[27] = "SalesOrderCancelApproved=true";
+            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "cancel was enabled by create scope");
+            lines[27] = "SalesOrderCancelApproved=false";
+            lines[25] = "SalesOrderCreateScope=NONE";
+            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "unapproved create scope was accepted");
         }
 
         private static void SalesOrderScope()

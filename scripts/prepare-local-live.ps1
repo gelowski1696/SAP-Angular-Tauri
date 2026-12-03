@@ -2,6 +2,8 @@
 param(
     [switch] $ApproveLiveScope,
     [switch] $ReplaceExistingAuthorization,
+    [Parameter(Mandatory = $true)] [string] $ExpectedCompanyDatabase,
+    [Parameter(Mandatory = $true)] [string] $SmokeItemCode,
     [string] $AddonConfigPath = ''
 )
 
@@ -15,6 +17,11 @@ $root = Split-Path -Parent $PSScriptRoot
 if (-not $AddonConfigPath) { $AddonConfigPath = Join-Path $root 'addon.config.json' }
 . (Join-Path $PSScriptRoot 'addon-config.ps1')
 $config = Get-AddonConfig -Path $AddonConfigPath
+if ($ExpectedCompanyDatabase -cnotmatch '^[A-Za-z0-9_]{1,128}$' -or
+    [string]::IsNullOrWhiteSpace($SmokeItemCode) -or $SmokeItemCode.Length -gt 50 -or
+    $SmokeItemCode -cne $SmokeItemCode.Trim() -or $SmokeItemCode -match '[\x00-\x1F]') {
+    throw 'Provide a valid expected company database and smoke item code.'
+}
 $release = Join-Path $root 'apps\sap-host\src\SapHost.App\bin\x64\Release\net48'
 $host = Join-Path $release 'SapHost.App.exe'
 $companion = Join-Path $root 'apps\desktop\src-tauri\target\release\sap-b1-companion.exe'
@@ -62,8 +69,8 @@ function Write-PrivateAuthorization {
 
 $liveLines = @(
     'Mode=PHASE2B_LIVE_TEST',
-    "ExpectedCompany=$($config.companyDatabase)",
-    "ExpectedItemCode=$($config.smokeItemCode)",
+    "ExpectedCompany=$ExpectedCompanyDatabase",
+    "ExpectedItemCode=$SmokeItemCode",
     "ExpectedBuild=$($config.sapBuild)",
     'LiveAttachmentApproved=true',
     'SapUserPermissionsConfirmed=true',
@@ -74,8 +81,8 @@ $liveLines = @(
 )
 $menuLines = @(
     'Mode=PHASE4A_MENU_LIVE',
-    "ExpectedCompany=$($config.companyDatabase)",
-    "ExpectedItemCode=$($config.smokeItemCode)",
+    "ExpectedCompany=$ExpectedCompanyDatabase",
+    "ExpectedItemCode=$SmokeItemCode",
     'UiDiAttachmentApproved=true',
     'TemporaryMenuApproved=true',
     'CompanionLaunchApproved=true',
@@ -87,7 +94,8 @@ $menuLines = @(
 )
 Write-PrivateAuthorization -Path (Join-Path $release 'SapHost.LiveTest.local.config') -Lines $liveLines
 Write-PrivateAuthorization -Path (Join-Path $release 'SapHost.Phase4.local.config') -Lines $menuLines
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'start-phase-04a-live.ps1') -ValidateOnly
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'start-phase-04a-live.ps1') -ValidateOnly `
+    -ExpectedCompanyDatabase $ExpectedCompanyDatabase -SmokeItemCode $SmokeItemCode
 if ($LASTEXITCODE -ne 0) { throw 'The generated local authorization failed launcher preflight.' }
-Write-Output "Local read-only development authorization: PASS; scope=$($config.companyDatabase)/$($config.smokeItemCode)."
+Write-Output "Local read-only development authorization: PASS; scope=$ExpectedCompanyDatabase/$SmokeItemCode."
 Write-Output 'SAP attachment: NOT RUN'

@@ -1,10 +1,8 @@
 {
   "name": "SAP B1 Companion",
-  "version": "0.2.0.5",
+  "version": "0.2.0.6",
   "provider": "Example Company",
   "namespace": "ExampleCompany.SapB1Companion",
   "contact": "https://example.com/support",
-  "companyDatabase": "YOUR_TEST_COMPANY",
-  "smokeItemCode": "YOUR_TEST_ITEM",
   "sapBuild": "10.00.000"
 }

@@ -21,6 +21,7 @@ function status(salesOrderAuthorized: boolean): ConnectionStatus {
     authenticated: true,
     crudAuthorized: false,
     salesOrderAuthorized,
+    salesOrderModifyAuthorized: salesOrderAuthorized,
     salesOrderReadAuthorized: salesOrderAuthorized,
     salesOrderCustomerCode: null,
     salesOrderItemCode: null,
@@ -114,6 +115,26 @@ describe('SalesOrdersComponent', () => {
     component.addLine();
     expect(component.lines()).toHaveLength(1);
     expect(component.error()?.code).toBe('INVALID_INPUT');
+  });
+
+  it('allows creation but keeps update and cancellation unavailable in create-only scope', async () => {
+    connection.set({ ...status(true), salesOrderModifyAuthorized: false });
+    fixture.detectChanges();
+    component.newOrder();
+    expect(component.creating()).toBe(true);
+    component.customerCode.setValue('C002');
+    component.dueDate.setValue('2027-02-01');
+    component.lineItemCode.setValue('ITEM-2');
+    component.lineQuantity.setValue(2);
+    component.addLine();
+    await component.saveNew();
+    expect(createSalesOrder).toHaveBeenCalledOnce();
+    expect(component.order()?.docEntry).toBe(24);
+    component.dueDate.setValue('2027-02-02');
+    await component.updateDueDate();
+    await component.cancelOrder();
+    expect(updateSalesOrder).not.toHaveBeenCalled();
+    expect(cancelSalesOrder).not.toHaveBeenCalled();
   });
 
   it('creates a multi-line order and refreshes from the host', async () => {

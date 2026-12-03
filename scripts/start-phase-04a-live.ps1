@@ -1,5 +1,10 @@
 [CmdletBinding()]
-param([switch] $ValidateOnly, [switch] $UseEnv)
+param(
+    [switch] $ValidateOnly,
+    [switch] $UseEnv,
+    [Parameter(Mandatory = $true)] [string] $ExpectedCompanyDatabase,
+    [Parameter(Mandatory = $true)] [string] $SmokeItemCode
+)
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
@@ -14,6 +19,11 @@ $companionExecutable = Join-Path $repositoryRoot 'apps\desktop\src-tauri\target\
 $identifierVariable = 'SAP_B1_ADDON_IDENTIFIER'
 . (Join-Path $PSScriptRoot 'addon-config.ps1')
 $addonConfig = Get-AddonConfig -Path (Join-Path $repositoryRoot 'addon.config.json')
+if ($ExpectedCompanyDatabase -cnotmatch '^[A-Za-z0-9_]{1,128}$' -or
+    [string]::IsNullOrWhiteSpace($SmokeItemCode) -or $SmokeItemCode.Length -gt 50 -or
+    $SmokeItemCode -cne $SmokeItemCode.Trim() -or $SmokeItemCode -match '[\x00-\x1F]') {
+    throw 'Provide a valid expected company database and smoke item code.'
+}
 
 foreach ($file in @($hostExecutable, $phase2File, $phase4File, $companionExecutable)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Phase 4A preflight missing required local file: $file" }
@@ -22,8 +32,8 @@ if (Test-Path -LiteralPath $phase3File) { throw 'Remove the old Phase 3B IPC aut
 
 $phase2Expected = @(
     'Mode=PHASE2B_LIVE_TEST',
-    "ExpectedCompany=$($addonConfig.companyDatabase)",
-    "ExpectedItemCode=$($addonConfig.smokeItemCode)",
+    "ExpectedCompany=$ExpectedCompanyDatabase",
+    "ExpectedItemCode=$SmokeItemCode",
     "ExpectedBuild=$($addonConfig.sapBuild)",
     'LiveAttachmentApproved=true',
     'SapUserPermissionsConfirmed=true',
@@ -41,8 +51,8 @@ for ($index = 0; $index -lt $phase2Expected.Count; $index++) {
 
 $expected = @(
     'Mode=PHASE4A_MENU_LIVE',
-    "ExpectedCompany=$($addonConfig.companyDatabase)",
-    "ExpectedItemCode=$($addonConfig.smokeItemCode)",
+    "ExpectedCompany=$ExpectedCompanyDatabase",
+    "ExpectedItemCode=$SmokeItemCode",
     'UiDiAttachmentApproved=true',
     'TemporaryMenuApproved=true',
     'CompanionLaunchApproved=true',

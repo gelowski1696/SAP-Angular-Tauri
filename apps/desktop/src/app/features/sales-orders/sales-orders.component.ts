@@ -29,6 +29,9 @@ export class SalesOrdersComponent {
     () => this.sapClient.connection?.()?.salesOrderReadAuthorized ?? false,
   );
   readonly canWrite = computed(() => this.sapClient.connection?.()?.salesOrderAuthorized ?? false);
+  readonly canModify = computed(
+    () => this.sapClient.connection?.()?.salesOrderModifyAuthorized ?? false,
+  );
   readonly testScope = computed(() => {
     const status = this.sapClient.connection?.();
     return status?.salesOrderAuthorized &&
@@ -199,7 +202,7 @@ export class SalesOrdersComponent {
 
   async updateDueDate(): Promise<void> {
     const current = this.order();
-    if (!this.canWrite() || !current || current.status !== 'Open' || this.loading()) return;
+    if (!this.canModify() || !current || current.status !== 'Open' || this.loading()) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(this.dueDate.value)) {
       this.error.set({ code: 'INVALID_INPUT', message: 'Enter a valid due date.' });
       return;
@@ -228,7 +231,7 @@ export class SalesOrdersComponent {
 
   async cancelOrder(): Promise<void> {
     const current = this.order();
-    if (!this.canWrite() || !current || current.status !== 'Open' || this.loading()) return;
+    if (!this.canModify() || !current || current.status !== 'Open' || this.loading()) return;
     if (!this.confirmCancel()) {
       this.confirmCancel.set(true);
       return;

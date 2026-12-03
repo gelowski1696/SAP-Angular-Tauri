@@ -8,8 +8,11 @@ param(
     [switch] $ApproveExpandedReadScope,
     [switch] $ApproveSingleSalesOrderTest,
     [switch] $ApproveAllSalesOrderReads,
+    [switch] $ApproveAllSalesOrderCreates,
     [switch] $ApproveRuntimeCompanyScope,
     [string[]] $AllowedCompanyDatabases = @(),
+    [string] $ExpectedCompanyDatabase = '',
+    [string] $SmokeItemCode = '',
     [switch] $OmitUiIdentifier,
     [switch] $UseEnv,
     [string] $SalesOrderCustomerCode = '',
@@ -23,37 +26,61 @@ if (-not $AddonConfigPath) { $AddonConfigPath = Join-Path (Split-Path -Parent $P
 . (Join-Path $PSScriptRoot 'addon-config.ps1')
 $addonConfig = Get-AddonConfig -Path $AddonConfigPath
 if (-not $ValidateOnly -and -not $ApproveLiveScope) {
-    throw "Explicit -ApproveLiveScope is required for $($addonConfig.companyDatabase)/$($addonConfig.smokeItemCode) UI/DI attachment, IPC, temporary menu, and read-only item retrieval."
+    throw 'Explicit -ApproveLiveScope is required for UI/DI attachment, IPC, a temporary menu, and the selected company and document scope.'
 }
-if ($ApproveExpandedReadScope -ne ($ApproveSingleSalesOrderTest -or $ApproveAllSalesOrderReads) -or
-    ($ApproveSingleSalesOrderTest -and $ApproveAllSalesOrderReads)) {
-    throw 'Choose either the single-order test or company-wide read-only orders with expanded item reads.'
-}
-if ($ApproveRuntimeCompanyScope -ne $OmitUiIdentifier) {
-    throw 'Runtime company selection and identifier omission must be explicitly approved together.'
-}
-if ($ApproveRuntimeCompanyScope -and (-not $ApproveAllSalesOrderReads -or
-    $ApproveSingleSalesOrderTest)) {
-    throw 'Runtime company selection is available only with the read-only all-order profile.'
-}
-if (-not $ApproveRuntimeCompanyScope -and $AllowedCompanyDatabases.Count -gt 0) {
-    throw 'AllowedCompanyDatabases requires -ApproveRuntimeCompanyScope.'
-}
-if ($ApproveRuntimeCompanyScope) {
-    if ($AllowedCompanyDatabases.Count -lt 1 -or $AllowedCompanyDatabases.Count -gt 16 -or
-        @($AllowedCompanyDatabases | Where-Object { $_ -cnotmatch '^[A-Za-z0-9_]{1,128}$' }).Count -gt 0 -or
-        @($AllowedCompanyDatabases | Select-Object -Unique).Count -ne $AllowedCompanyDatabases.Count -or
-        $AllowedCompanyDatabases -cnotcontains $addonConfig.companyDatabase) {
-        throw 'Specify one to sixteen unique allowed company databases, including the configured test company.'
+$scopeSpecified = $ApproveExpandedReadScope -or $ApproveSingleSalesOrderTest -or
+    $ApproveAllSalesOrderReads -or $ApproveAllSalesOrderCreates -or
+    $ApproveRuntimeCompanyScope -or $OmitUiIdentifier -or
+    $AllowedCompanyDatabases.Count -gt 0 -or $ExpectedCompanyDatabase -or $SmokeItemCode -or
+    $SalesOrderCustomerCode -or $SalesOrderItemCode
+if (-not $ValidateOnly -or $scopeSpecified) {
+    if ($ApproveExpandedReadScope -ne ($ApproveSingleSalesOrderTest -or $ApproveAllSalesOrderReads) -or
+        ($ApproveSingleSalesOrderTest -and $ApproveAllSalesOrderReads)) {
+        throw 'Choose either the single-order test or all-order reads with expanded item reads.'
     }
-}
-if ($ApproveSingleSalesOrderTest -and (
-    $SalesOrderCustomerCode -cnotmatch '^[A-Za-z0-9_-]{1,15}$' -or
-    [string]::IsNullOrWhiteSpace($SalesOrderItemCode) -or
-    $SalesOrderItemCode.Length -gt 50 -or
-    $SalesOrderItemCode -cne $SalesOrderItemCode.Trim() -or
-    $SalesOrderItemCode -match '[\x00-\x1F]')) {
-    throw 'Provide a valid customer code and sales item code for the authorized order test.'
+    if ($ApproveRuntimeCompanyScope -ne $OmitUiIdentifier) {
+        throw 'Runtime company selection and identifier omission must be explicitly approved together.'
+    }
+    if ($ApproveAllSalesOrderCreates -and (-not $ApproveRuntimeCompanyScope -or
+        -not $ApproveAllSalesOrderReads -or $ApproveSingleSalesOrderTest)) {
+        throw 'All-customer sales-order creation requires the runtime-company read scope.'
+    }
+    if ($ApproveRuntimeCompanyScope -and (-not $ApproveAllSalesOrderReads -or
+        $ApproveSingleSalesOrderTest)) {
+        throw 'Runtime company selection requires the all-order read profile.'
+    }
+    if (-not $ApproveRuntimeCompanyScope -and $AllowedCompanyDatabases.Count -gt 0) {
+        throw 'AllowedCompanyDatabases requires -ApproveRuntimeCompanyScope.'
+    }
+    if ($ApproveRuntimeCompanyScope) {
+        if ($AllowedCompanyDatabases.Count -lt 1 -or $AllowedCompanyDatabases.Count -gt 16 -or
+            @($AllowedCompanyDatabases | Where-Object { $_ -cnotmatch '^[A-Za-z0-9_]{1,128}$' }).Count -gt 0 -or
+            @($AllowedCompanyDatabases | Select-Object -Unique).Count -ne $AllowedCompanyDatabases.Count) {
+            throw 'Specify one to sixteen unique allowed company databases.'
+        }
+        if ($ExpectedCompanyDatabase -or $SmokeItemCode) {
+            throw 'Runtime company selection takes its company from the allowlist and does not use a smoke item.'
+        }
+        $profileCompany = $AllowedCompanyDatabases[0]
+        $profileItem = 'RUNTIME_SCOPE'
+    }
+    else {
+        if ($ExpectedCompanyDatabase -cnotmatch '^[A-Za-z0-9_]{1,128}$' -or
+            [string]::IsNullOrWhiteSpace($SmokeItemCode) -or $SmokeItemCode.Length -gt 50 -or
+            $SmokeItemCode -cne $SmokeItemCode.Trim() -or $SmokeItemCode -match '[\x00-\x1F]') {
+            throw 'Fixed-company profiles require -ExpectedCompanyDatabase and -SmokeItemCode.'
+        }
+        $profileCompany = $ExpectedCompanyDatabase
+        $profileItem = $SmokeItemCode
+    }
+    if ($ApproveSingleSalesOrderTest -and (
+        $SalesOrderCustomerCode -cnotmatch '^[A-Za-z0-9_-]{1,15}$' -or
+        [string]::IsNullOrWhiteSpace($SalesOrderItemCode) -or
+        $SalesOrderItemCode.Length -gt 50 -or
+        $SalesOrderItemCode -cne $SalesOrderItemCode.Trim() -or
+        $SalesOrderItemCode -match '[\x00-\x1F]')) {
+        throw 'Provide a valid customer code and sales item code for the authorized order test.'
+    }
 }
 
 $zipPath = [IO.Path]::GetFullPath($PackageZip)
@@ -211,8 +238,8 @@ try {
     if (Get-Command Set-Clipboard -ErrorAction SilentlyContinue) { Set-Clipboard -Value $null }
     $lines = @(
         'Mode=PHASE4B_PACKAGED_LIVE',
-        "ExpectedCompany=$($addonConfig.companyDatabase)",
-        "ExpectedItemCode=$($addonConfig.smokeItemCode)",
+        "ExpectedCompany=$profileCompany",
+        "ExpectedItemCode=$profileItem",
         "ExpectedBuild=$($addonConfig.sapBuild)",
         'LiveAttachmentApproved=true',
         'SapUserPermissionsConfirmed=true',
@@ -243,7 +270,8 @@ try {
             'ItemReadScope=ALL',
             'SalesOrderReadApproved=true',
             'SalesOrderReadScope=ALL',
-            'SalesOrderWriteApproved=false',
+            $(if ($ApproveAllSalesOrderCreates) { 'SalesOrderWriteApproved=true' }
+              else { 'SalesOrderWriteApproved=false' }),
             'ItemMasterWritesApproved=false'
         )
         if ($ApproveRuntimeCompanyScope) {
@@ -251,6 +279,13 @@ try {
                 'CompanySelection=RUNTIME_ALLOWLIST',
                 ('AllowedCompanies=' + ($AllowedCompanyDatabases -join ',')),
                 'UiIdentifierMode=OMIT'
+            )
+        }
+        if ($ApproveAllSalesOrderCreates) {
+            $lines += @(
+                'SalesOrderCreateScope=ALL',
+                'SalesOrderUpdateApproved=false',
+                'SalesOrderCancelApproved=false'
             )
         }
     }
@@ -277,16 +312,18 @@ try {
     else {
         [IO.File]::Move($temporaryProfile, $profilePath)
     }
-    $scope = if ($ApproveRuntimeCompanyScope) {
+    $scope = if ($ApproveAllSalesOrderCreates) {
+        'runtime company allowlist; all item and sales-order reads; any eligible sales-order create; updates and cancellations disabled; item writes disabled; UI identifier omitted'
+    } elseif ($ApproveRuntimeCompanyScope) {
         'runtime company allowlist; all item and sales-order reads; no writes; UI identifier omitted'
     } elseif ($ApproveAllSalesOrderReads) {
         'all item codes and sales orders (read-only); item and order writes disabled'
     } elseif ($ApproveSingleSalesOrderTest) {
         'all item codes; one sales order with configured customer/item'
-    } else { "item $($addonConfig.smokeItemCode); read-only" }
+    } else { "item $profileItem; read-only" }
     $companyScope = if ($ApproveRuntimeCompanyScope) {
         $AllowedCompanyDatabases -join ','
-    } else { $addonConfig.companyDatabase }
+    } else { $profileCompany }
     Write-Output "Packaged live profile provisioning: PASS; current Windows user only; companies=$companyScope; scope=$scope."
     Write-Output 'SAP attachment and Extension Manager import: NOT RUN'
 }

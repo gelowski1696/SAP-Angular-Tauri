@@ -168,11 +168,13 @@ namespace SapHost.App
                             lifecycle,
                             readService,
                             new SapCrudService(lifecycle, session),
+                            session,
                             context,
                             boundCompany,
                             authorization.ExpectedItemCode,
                             packagedProfile?.AllItemReads ?? false,
                             packagedProfile?.AllSalesOrderReads ?? false,
+                            packagedProfile?.AllSalesOrderCreates ?? false,
                             packagedProfile?.SalesOrderCustomerCode,
                             packagedProfile?.SalesOrderItemCode));
                         ipcServer.Start();

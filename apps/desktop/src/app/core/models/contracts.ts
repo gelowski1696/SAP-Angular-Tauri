@@ -11,6 +11,7 @@ export interface ConnectionStatus {
   authenticated: boolean;
   crudAuthorized: boolean;
   salesOrderAuthorized: boolean;
+  salesOrderModifyAuthorized: boolean;
   salesOrderReadAuthorized: boolean;
   salesOrderCustomerCode: string | null;
   salesOrderItemCode: string | null;

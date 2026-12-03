@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using SapHost.Core;
 using SapHost.Ipc;
+using SapHost.Sdk;
 
 namespace SapHost.App
 {
@@ -11,11 +12,13 @@ namespace SapHost.App
         private readonly HostLifecycle lifecycle;
         private readonly SapReadService reads;
         private readonly SapCrudService crud;
+        private readonly SapSdkSession sdkSession;
         private readonly SessionContext session;
         private readonly string expectedCompany;
         private readonly string allowedItemCode;
         private readonly bool allItemReads;
         private readonly bool allSalesOrderReads;
+        private readonly bool allSalesOrderCreates;
         private readonly string salesOrderCustomerCode;
         private readonly string salesOrderItemCode;
         private int createdOrderDocEntry;
@@ -26,11 +29,13 @@ namespace SapHost.App
             HostLifecycle lifecycle,
             SapReadService reads,
             SapCrudService crud,
+            SapSdkSession sdkSession,
             SessionContext session,
             string expectedCompany,
             string allowedItemCode,
             bool allItemReads,
             bool allSalesOrderReads,
+            bool allSalesOrderCreates,
             string salesOrderCustomerCode,
             string salesOrderItemCode)
         {
@@ -38,11 +43,13 @@ namespace SapHost.App
             this.lifecycle = lifecycle ?? throw new ArgumentNullException(nameof(lifecycle));
             this.reads = reads ?? throw new ArgumentNullException(nameof(reads));
             this.crud = crud ?? throw new ArgumentNullException(nameof(crud));
+            this.sdkSession = sdkSession ?? throw new ArgumentNullException(nameof(sdkSession));
             this.session = session ?? throw new ArgumentNullException(nameof(session));
             this.expectedCompany = expectedCompany ?? throw new ArgumentNullException(nameof(expectedCompany));
             this.allowedItemCode = allowedItemCode ?? throw new ArgumentNullException(nameof(allowedItemCode));
             this.allItemReads = allItemReads;
             this.allSalesOrderReads = allSalesOrderReads;
+            this.allSalesOrderCreates = allSalesOrderCreates;
             this.salesOrderCustomerCode = salesOrderCustomerCode;
             this.salesOrderItemCode = salesOrderItemCode;
         }
@@ -117,6 +124,29 @@ namespace SapHost.App
 
         public HostResult<int> CreateSalesOrder(SalesOrderDraft draft)
         {
+            if (allSalesOrderCreates)
+            {
+                if (draft == null || string.IsNullOrWhiteSpace(draft.CardCode) ||
+                    draft.Lines == null || draft.Lines.Count == 0 || draft.Lines.Count > 100)
+                    return InvalidOrder<int>();
+                return dispatcher.InvokeAsync(() =>
+                {
+                    HostResult<CompanyInfo> company = VerifiedCompany();
+                    if (!company.IsSuccess) return HostResult<int>.Failure(company.Error);
+                    HostResult<bool> customer = sdkSession.IsEligibleSalesCustomer(draft.CardCode.Trim());
+                    if (!customer.IsSuccess) return HostResult<int>.Failure(customer.Error);
+                    if (!customer.Value) return InvalidOrder<int>();
+                    foreach (SalesOrderLineDraft line in draft.Lines)
+                    {
+                        if (line == null) return InvalidOrder<int>();
+                        HostResult<ItemInfo> item = reads.GetItem(session, line.ItemCode);
+                        if (!item.IsSuccess) return HostResult<int>.Failure(item.Error);
+                        if (!item.Value.SalesItem || !item.Value.Active || item.Value.Frozen)
+                            return InvalidOrder<int>();
+                    }
+                    return crud.CreateSalesOrder(session, draft);
+                }).GetAwaiter().GetResult();
+            }
             if (!SalesOrderAuthorized || orderCreationAttempted || draft == null ||
                 !string.Equals(draft.CardCode?.Trim(), salesOrderCustomerCode, StringComparison.Ordinal) ||
                 draft.Lines == null || draft.Lines.Count != 1 ||
@@ -159,6 +189,11 @@ namespace SapHost.App
             "The requested operation is outside the approved live profile.",
             "IPC_CRUD_NOT_AUTHORIZED"));
 
+        private static HostResult<T> InvalidOrder<T>() => HostResult<T>.Failure(new HostError(
+            HostErrorCode.InvalidInput,
+            "The sales order customer or item is not eligible.",
+            "IPC_ORDER_NOT_ELIGIBLE"));
+
         private static HostResult<T> OrderNotInSession<T>() => HostResult<T>.Failure(new HostError(
             HostErrorCode.AccessDenied,
             "This operation is limited to a sales order created in the current host session.",
@@ -179,7 +214,8 @@ namespace SapHost.App
                 { "uiApiConnected", sessionCurrent },
                 { "diApiConnected", authorized },
                 { "crudAuthorized", false },
-                { "salesOrderAuthorized", authorized && SalesOrderAuthorized },
+                { "salesOrderAuthorized", authorized && (SalesOrderAuthorized || allSalesOrderCreates) },
+                { "salesOrderModifyAuthorized", authorized && SalesOrderAuthorized },
                 { "salesOrderReadAuthorized", authorized && (allSalesOrderReads || SalesOrderAuthorized) },
                 { "salesOrderCustomerCode", authorized && SalesOrderAuthorized ? salesOrderCustomerCode : null },
                 { "salesOrderItemCode", authorized && SalesOrderAuthorized ? salesOrderItemCode : null },
