@@ -97,6 +97,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-crud-ipc.ps1 
 
 The host build can use `-SapBusinessOneSdkPath` if registry discovery fails; pass the verified local `SAPBusinessOneSDK.dll` path. `test-crud-ipc.ps1` starts a fake C# host under an isolated temporary `LOCALAPPDATA`, exercises Rust/C# IPC in another process, then removes its bootstrap. It does not activate SAP COM or write business data. A normal Angular development server does not provide a live SAP connection.
 
+To check whether the current SAP client accepts a UI API attachment without `SboGuiApi.AddonIdentifier`, run the following optional diagnostic in the same interactive Windows session. It requires the current SDK development connection value in the protected local `.env` and a configured expected company in `addon.config.json`. It connects to UI API, verifies the company, and releases its COM objects. It does not attach DI API, register a menu, or change business data. A pass applies only to the tested SAP client and licensing environment; it does not change the installed host's identifier requirement.
+
+```powershell
+powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\test-ui-without-identifier.ps1
+```
+
 ## Build ARD and ZIP offline
 
 The first command builds the host and desktop, then creates a verified stage. Copy the `stage=...` path from its output into the second command. The second command runs the installed, signed SAP ExtensionPackage tool and produces a root ARD plus seven allowlisted x64 payload files in a ZIP. If the tool is elsewhere, pass its verified path with `-ExtensionPackagePath`.
