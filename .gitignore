@@ -1,0 +1,43 @@
+# Local SAP SDK reference configuration (never commit proprietary SDK paths/binaries)
+Directory.Build.local.props
+*.local.props
+SapHost.LiveTest.local.config
+SapHost.Phase3.local.config
+SapHost.Phase4.local.config
+SapHost.Phase4B.local.config
+SAPBusinessOneSDK.dll
+SAPbouiCOM*.dll
+SAPbouiCOM*.exe
+SAPbobsCOM*.dll
+
+# Credentials and signing material
+.env
+.env.*
+!.env.example
+addon.config.json
+*.pfx
+*.p12
+*.snk
+*.key
+*.pem
+
+# Frontend and Tauri build outputs
+node_modules/
+dist/
+target/
+src-tauri/target/
+bin/
+obj/
+
+# IDE and local state
+.angular/
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Logs and generated prerequisite reports
+*.log
+artifacts/
+*.tmp
+*.temp

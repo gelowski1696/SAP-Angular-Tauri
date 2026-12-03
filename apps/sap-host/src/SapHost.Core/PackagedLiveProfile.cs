@@ -1,0 +1,120 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace SapHost.Core
+{
+    public sealed class PackagedLiveProfile
+    {
+        public const string FileName = "profile.dpapi";
+        public const string DirectoryName = "phase-04b";
+        private static readonly string[] ExactApprovalLines =
+        {
+            "Mode=PHASE4B_PACKAGED_LIVE",
+            "LiveAttachmentApproved=true",
+            "SapUserPermissionsConfirmed=true",
+            "SapLicensingConfirmed=true",
+            "StartupProcedureConfirmed=true",
+            "ItemReadApproved=true",
+            "TemporaryMenuApproved=true",
+            "CompanionLaunchApproved=true",
+            "LocalAuthenticatedIpcApproved=true",
+            "ReadOnlyItemApproved=true",
+            "TemporaryMenuRemovalApproved=true"
+        };
+
+        private PackagedLiveProfile(string hostSha256, string companionSha256, string identifier,
+            LiveTestAuthorization authorization, bool allItemReads, string salesOrderCustomerCode,
+            string salesOrderItemCode)
+        {
+            HostSha256 = hostSha256;
+            CompanionSha256 = companionSha256;
+            AddonIdentifier = identifier;
+            LiveAuthorization = authorization;
+            AllItemReads = allItemReads;
+            SalesOrderCustomerCode = salesOrderCustomerCode;
+            SalesOrderItemCode = salesOrderItemCode;
+        }
+
+        public string HostSha256 { get; }
+        public string CompanionSha256 { get; }
+        public string AddonIdentifier { get; }
+        public LiveTestAuthorization LiveAuthorization { get; }
+        public bool AllItemReads { get; }
+        public bool SalesOrderTestAuthorized => SalesOrderCustomerCode != null && SalesOrderItemCode != null;
+        public string SalesOrderCustomerCode { get; }
+        public string SalesOrderItemCode { get; }
+
+        public override string ToString() =>
+            "PackagedLiveProfile(Company=" + LiveAuthorization.ExpectedCompany +
+            ", Item=" + LiveAuthorization.ExpectedItemCode + ", Identifier=[REDACTED])";
+
+        public static string DefaultPath => System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SapB1AngularTauri", DirectoryName, FileName);
+
+        public static HostResult<PackagedLiveProfile> Parse(IEnumerable<string> source)
+        {
+            string[] lines = source?.Select(line => line?.Trim()).ToArray();
+            if (lines == null || (lines.Length != 17 && lines.Length != 23))
+                return Invalid("PACKAGED_PROFILE_FORMAT_INVALID");
+            if (!string.Equals(lines[0], ExactApprovalLines[0], StringComparison.Ordinal))
+                return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
+            for (int index = 1; index < ExactApprovalLines.Length; index++)
+                if (!string.Equals(lines[index + 3], ExactApprovalLines[index], StringComparison.Ordinal))
+                    return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
+            string hostHash = Extract(lines[14], "HostSha256=");
+            string companionHash = Extract(lines[15], "CompanionSha256=");
+            string identifier = Extract(lines[16], "AddonIdentifier=");
+            if (!IsSha256(hostHash) || !IsSha256(companionHash))
+                return Invalid("PACKAGED_PROFILE_DIGEST_INVALID");
+            HostResult<string> checkedIdentifier = SapAddonIdentifierValidator.Validate(identifier);
+            if (!checkedIdentifier.IsSuccess)
+                return Invalid("PACKAGED_PROFILE_IDENTIFIER_INVALID");
+
+            var liveLines = new[]
+            {
+                "Mode=PHASE2B_LIVE_TEST", lines[1], lines[2], lines[3],
+                lines[4], lines[5], lines[6], lines[7], lines[8], lines[9]
+            };
+            HostResult<LiveTestAuthorization> authorization = LiveTestAuthorization.Parse(liveLines);
+            if (!authorization.IsSuccess || !authorization.Value.TemporaryMenuApproved)
+                return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
+            bool allItemReads = false;
+            string customerCode = null;
+            string itemCode = null;
+            if (lines.Length == 23)
+            {
+                if (lines[17] != "ItemReadScope=ALL" ||
+                    lines[18] != "SalesOrderReadApproved=true" ||
+                    lines[19] != "SalesOrderWriteApproved=true" ||
+                    lines[22] != "ItemMasterWritesApproved=false")
+                    return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
+                customerCode = Extract(lines[20], "SalesOrderCustomerCode=");
+                itemCode = Extract(lines[21], "SalesOrderItemCode=");
+                if (customerCode == null || customerCode.Length == 0 || customerCode.Length > 15 ||
+                    customerCode != customerCode.Trim() || customerCode.Any(char.IsControl) ||
+                    !ItemCodeValidator.Normalize(itemCode).IsSuccess ||
+                    itemCode != itemCode.Trim())
+                    return Invalid("PACKAGED_PROFILE_SCOPE_INVALID");
+                allItemReads = true;
+            }
+            return HostResult<PackagedLiveProfile>.Success(new PackagedLiveProfile(
+                hostHash, companionHash, checkedIdentifier.Value, authorization.Value,
+                allItemReads, customerCode, itemCode));
+        }
+
+        private static string Extract(string line, string prefix) =>
+            line != null && line.StartsWith(prefix, StringComparison.Ordinal)
+                ? line.Substring(prefix.Length) : null;
+
+        private static bool IsSha256(string value) =>
+            value != null && Regex.IsMatch(value, "^[0-9A-F]{64}$", RegexOptions.CultureInvariant);
+
+        private static HostResult<PackagedLiveProfile> Invalid(string code) =>
+            HostResult<PackagedLiveProfile>.Failure(new HostError(
+                HostErrorCode.UnauthorizedLiveStartup,
+                "Packaged live startup is not authorized.", code));
+    }
+}

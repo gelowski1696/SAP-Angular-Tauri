@@ -1,0 +1,183 @@
+<section class="page orders-page" aria-labelledby="orders-title">
+  <div class="page-heading">
+    <div>
+      <h1 id="orders-title">Sales orders</h1>
+      <p>Create, retrieve, update due date, or cancel an order.</p>
+    </div>
+    <p-button label="New order" icon="pi pi-plus" [disabled]="!canUse()" (onClick)="newOrder()" />
+  </div>
+
+  <form class="order-toolbar" (submit)="lookup($event)" aria-label="Find sales order">
+    <label for="doc-entry">DocEntry</label>
+    <input id="doc-entry" pInputText type="number" min="1" step="1" [formControl]="docEntry" />
+    <p-button
+      type="submit"
+      label="Open"
+      icon="pi pi-search"
+      [loading]="loading()"
+      [disabled]="!canUse() || loading()"
+    />
+  </form>
+
+  @if (!canUse()) {
+    <p class="profile-note">Sales order access is disabled by the current SAP profile.</p>
+  } @else if (testScope(); as scope) {
+    <p class="profile-note">
+      One test order per host session · {{ scope.customerCode }} · {{ scope.itemCode }} · quantity 1
+    </p>
+  }
+  @if (notice(); as message) {
+    <p class="profile-note success" role="status">{{ message }}</p>
+  }
+  @if (error(); as currentError) {
+    <div class="state-panel error" role="alert">
+      <span class="state-code">{{ currentError.code }}</span>
+      <strong>Sales order unavailable</strong>
+      <span>{{ currentError.message }}</span>
+    </div>
+  }
+
+  @if (loading()) {
+    <div class="order-skeleton" role="status" aria-label="Loading sales order">
+      <p-skeleton width="15rem" height="2rem" />
+      <p-skeleton width="100%" height="3rem" />
+      <p-skeleton width="100%" height="7rem" />
+    </div>
+  } @else if (creating() || order()) {
+    <section class="order-workspace" aria-label="Sales order details">
+      <header class="order-heading">
+        <h2>{{ creating() ? 'New sales order' : 'Sales order ' + order()?.docNum }}</h2>
+        @if (order(); as currentOrder) {
+          <p-tag [value]="currentOrder.status" severity="info" />
+        }
+      </header>
+      <div class="order-fields">
+        <label for="customer-code"
+          >Customer code
+          <input
+            id="customer-code"
+            pInputText
+            type="text"
+            autocomplete="off"
+            maxlength="15"
+            [formControl]="customerCode"
+            [readOnly]="!creating() || !!testScope()"
+          />
+        </label>
+        <label for="order-due-date"
+          >Due date
+          <input
+            id="order-due-date"
+            pInputText
+            type="date"
+            [formControl]="dueDate"
+            [readOnly]="!canUse()"
+          />
+        </label>
+      </div>
+
+      <div class="line-heading">
+        <h3>Items</h3>
+        <span>{{ lines().length }} lines</span>
+      </div>
+      <table class="line-table">
+        <thead>
+          <tr>
+            <th scope="col">Item code</th>
+            <th scope="col" class="numeric">Quantity</th>
+            @if (creating()) {
+              <th scope="col"><span class="sr-only">Action</span></th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (line of lines(); track $index; let index = $index) {
+            <tr>
+              <td>{{ line.itemCode }}</td>
+              <td class="numeric">{{ line.quantity }}</td>
+              @if (creating()) {
+                <td>
+                  <p-button
+                    icon="pi pi-times"
+                    [text]="true"
+                    severity="danger"
+                    [ariaLabel]="'Remove line ' + (index + 1)"
+                    (onClick)="removeLine(index)"
+                  />
+                </td>
+              }
+            </tr>
+          } @empty {
+            <tr>
+              <td [attr.colspan]="creating() ? 3 : 2" class="empty-line">No items added.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+
+      @if (creating()) {
+        <form class="line-entry" (submit)="addLine($event)" aria-label="Add order line">
+          <label for="line-item"
+            >Item code
+            <input
+              id="line-item"
+              pInputText
+              type="text"
+              autocomplete="off"
+              [formControl]="lineItemCode"
+              [readOnly]="!!testScope()"
+            />
+          </label>
+          <label for="line-quantity"
+            >Quantity
+            <input
+              id="line-quantity"
+              pInputText
+              type="number"
+              min="0.000001"
+              step="any"
+              [formControl]="lineQuantity"
+              [readOnly]="!!testScope()"
+            />
+          </label>
+          <p-button type="submit" label="Add line" icon="pi pi-plus" [disabled]="!canUse()" />
+        </form>
+      }
+
+      <footer class="order-actions">
+        @if (creating()) {
+          <p-button
+            label="Create order"
+            icon="pi pi-check"
+            [loading]="loading()"
+            [disabled]="!canUse() || !lines().length"
+            (onClick)="saveNew()"
+          />
+          <p-button label="Discard" [text]="true" (onClick)="reset()" />
+        } @else if (order()) {
+          <p-button
+            label="Update due date"
+            icon="pi pi-calendar"
+            [disabled]="!canUse()"
+            (onClick)="updateDueDate()"
+          />
+          <p-button
+            [label]="confirmCancel() ? 'Confirm cancellation' : 'Cancel order'"
+            severity="danger"
+            [text]="true"
+            [disabled]="!canUse()"
+            (onClick)="cancelOrder()"
+          />
+          @if (confirmCancel()) {
+            <p-button label="Keep order" [text]="true" (onClick)="confirmCancel.set(false)" />
+          }
+        }
+      </footer>
+    </section>
+  } @else {
+    <div class="empty-state">
+      <i class="pi pi-file-edit" aria-hidden="true"></i><strong>Open a sales order</strong
+      ><span>Search by DocEntry or create a new order when authorized.</span>
+    </div>
+  }
+</section>

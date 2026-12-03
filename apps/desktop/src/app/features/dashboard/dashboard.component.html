@@ -1,0 +1,79 @@
+<section class="page" aria-labelledby="overview-title" [attr.aria-busy]="loading()">
+  <div class="page-heading">
+    <div>
+      <h1 id="overview-title">Overview</h1>
+      <p>Company and connection status</p>
+    </div>
+    <a class="text-action" routerLink="/items">Item lookup →</a>
+  </div>
+  <div class="content-grid dashboard-grid">
+    <section class="data-section" aria-labelledby="company-title">
+      <div class="section-heading">
+        <div>
+          <span class="eyebrow">Company</span>
+          <h2 id="company-title">
+            {{
+              company()?.companyName ??
+                (connection()?.connected
+                  ? error()
+                    ? 'Company unavailable'
+                    : 'Loading company'
+                  : 'SAP disconnected')
+            }}
+          </h2>
+        </div>
+        <p-tag
+          [value]="connection()?.sessionState ?? 'CHECKING'"
+          [severity]="connection()?.connected ? 'success' : 'warn'"
+        />
+      </div>
+      @if (loading()) {
+        <div role="status" aria-label="Loading company">
+          <p-skeleton width="55%" height="1.5rem" />
+          <p-skeleton width="80%" />
+        </div>
+      } @else if (error(); as currentError) {
+        <div class="state-panel error" role="alert">
+          <strong>{{ currentError.code }}</strong
+          ><span>{{ currentError.message }}</span>
+          <button class="secondary-button" type="button" (click)="retry()">Retry</button>
+        </div>
+      } @else {
+        <dl class="definition-list">
+          <div>
+            <dt>Database</dt>
+            <dd>{{ company()?.databaseName ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt>SAP version</dt>
+            <dd>{{ company()?.sapVersion ?? '—' }}</dd>
+          </div>
+        </dl>
+      }
+    </section>
+    <section class="data-section" aria-labelledby="interfaces-title">
+      <div class="section-heading">
+        <div>
+          <span class="eyebrow">Live status</span>
+          <h2 id="interfaces-title">Connection</h2>
+        </div>
+        <p-tag
+          [value]="connection()?.connected ? 'Connected' : 'Disconnected'"
+          [severity]="connection()?.connected ? 'success' : 'warn'"
+        />
+      </div>
+      <div class="status-list">
+        <div>
+          <span>UI API</span><strong>{{ connection()?.uiApiStatus ?? 'UNKNOWN' }}</strong>
+        </div>
+        <div>
+          <span>DI API</span><strong>{{ connection()?.diApiStatus ?? 'UNKNOWN' }}</strong>
+        </div>
+        <div>
+          <span>IPC host</span
+          ><strong>{{ connection()?.hostConnected ? 'AUTHENTICATED' : 'UNAVAILABLE' }}</strong>
+        </div>
+      </div>
+    </section>
+  </div>
+</section>

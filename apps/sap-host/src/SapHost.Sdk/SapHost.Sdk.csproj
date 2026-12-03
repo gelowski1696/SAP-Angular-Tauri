@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\SapSdk.Local.props" Condition="Exists('..\..\SapSdk.Local.props')" />
+  <PropertyGroup>
+    <AssemblyName>SapHost.Sdk</AssemblyName>
+    <RootNamespace>SapHost.Sdk</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\SapHost.Core\SapHost.Core.csproj" />
+    <Reference Include="SAPBusinessOneSDK">
+      <HintPath>$(SAPBusinessOneSdkPath)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="ValidateSapSdkReference" BeforeTargets="ResolveReferences">
+    <Error Condition="'$(SAPBusinessOneSdkPath)' == ''" Text="SAPBusinessOneSdkPath is not set. Run scripts/build-sap-host.ps1 or pass /p:SAPBusinessOneSdkPath to the verified installed SAPBusinessOneSDK.dll." />
+    <Error Condition="'$(SAPBusinessOneSdkPath)' != '' and !Exists('$(SAPBusinessOneSdkPath)')" Text="The configured SAPBusinessOneSdkPath does not exist: $(SAPBusinessOneSdkPath). Use the installed SAP Business One SDK; do not copy proprietary binaries into the repository." />
+  </Target>
+</Project>

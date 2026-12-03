@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "status": "PHASE_3A_IMPLEMENTED_FAKE_BACKED",
+  "protocolVersion": "1.0",
+  "hostVersion": "0.3.0-phase3a",
+  "transport": { "kind": "Windows Named Pipe", "framing": "4-byte little-endian length plus UTF-8 JSON", "localOnly": true, "httpAllowed": false },
+  "limits": { "maximumFrameBytes": 65536, "maximumItemCodeUnicodeScalars": 50, "maximumConcurrentConnections": 2, "maximumInFlightBackendOperations": 1, "handshakeTimeoutMilliseconds": 5000, "requestTimeoutMilliseconds": 5000, "replayCacheEntries": 128 },
+  "requestFields": ["protocolVersion", "requestId", "operation", "hostInstance", "sessionId", "sessionGeneration", "payload"],
+  "responseFields": ["protocolVersion", "requestId", "hostInstance", "sessionId", "sessionGeneration", "ok", "result|error"],
+  "operations": ["handshake", "get_host_info", "get_connection_status", "get_company_info", "get_item_by_code", "create_item", "update_item", "remove_item", "get_sales_order", "create_sales_order", "update_sales_order", "cancel_sales_order", "get_diagnostics", "test_connection"],
+  "authentication": { "bootstrap": "%LOCALAPPDATA%/SapB1AngularTauri/bootstrap/<hostInstance>.json", "proof": "HMAC-SHA-256", "bindings": ["current user SID", "logon-session AuthenticationId", "host instance", "protocol version", "session generation", "client and server nonces"] },
+  "errorCodes": ["INVALID_INPUT", "NOT_CONNECTED", "ITEM_NOT_FOUND", "ORDER_NOT_FOUND", "WRITE_NOT_AUTHORIZED", "ACCESS_DENIED", "UNAUTHORIZED_COMPANY", "BUSY", "TIMEOUT", "SDK_ERROR", "SESSION_INVALIDATED", "PROTOCOL_ERROR", "HOST_SHUTTING_DOWN"],
+  "timeoutSemantics": "A caller deadline abandons waiting only; it does not cancel an in-progress SAP COM call."
+}

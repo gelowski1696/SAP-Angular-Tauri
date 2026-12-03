@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "contractVersion": "2.0.0",
+  "transport": "Tauri invoke (in-process WebView-to-Rust IPC)",
+  "runtimeMode": { "values": ["LIVE"], "typescriptType": "RuntimeMode" },
+  "commands": [
+    { "name": "get_app_info", "request": null, "response": "AppInfo" },
+    { "name": "get_connection_status", "request": null, "response": "ConnectionStatus" },
+    { "name": "get_company_info", "request": null, "response": "CompanyInfo" },
+    { "name": "get_item_by_code", "request": { "invokeArgument": "request", "type": "ItemLookupRequest", "denyUnknownFields": true }, "response": "ItemRecord" },
+    { "name": "create_item", "request": { "invokeArgument": "request", "type": "ItemDraft", "denyUnknownFields": true }, "response": "string" },
+    { "name": "update_item", "request": { "invokeArgument": "request", "type": "ItemDraft", "denyUnknownFields": true }, "response": "boolean" },
+    { "name": "remove_item", "request": { "invokeArgument": "request", "type": "ItemLookupRequest", "denyUnknownFields": true }, "response": "boolean" },
+    { "name": "get_sales_order", "request": { "invokeArgument": "request", "type": "OrderKeyRequest", "denyUnknownFields": true }, "response": "SalesOrder" },
+    { "name": "create_sales_order", "request": { "invokeArgument": "request", "type": "SalesOrderDraft", "denyUnknownFields": true }, "response": "number" },
+    { "name": "update_sales_order", "request": { "invokeArgument": "request", "type": "OrderUpdateRequest", "denyUnknownFields": true }, "response": "boolean" },
+    { "name": "cancel_sales_order", "request": { "invokeArgument": "request", "type": "OrderKeyRequest", "denyUnknownFields": true }, "response": "boolean" },
+    { "name": "get_diagnostics", "request": null, "response": "Diagnostics" },
+    { "name": "test_connection", "request": null, "response": "ConnectionTestResult" }
+  ],
+  "types": {
+    "AppInfo": { "rustName": "AppInfo", "fields": { "name": { "typescript": "string", "rust": "String" }, "version": { "typescript": "string", "rust": "String" }, "runtimeMode": { "typescript": "RuntimeMode", "rust": "String" }, "buildTarget": { "typescript": "string", "rust": "String" } } },
+    "ConnectionStatus": { "rustName": "ConnectionStatus", "fields": { "connected": { "typescript": "boolean", "rust": "bool" }, "hostConnected": { "typescript": "boolean", "rust": "bool" }, "authenticated": { "typescript": "boolean", "rust": "bool" }, "crudAuthorized": { "typescript": "boolean", "rust": "bool" }, "salesOrderAuthorized": { "typescript": "boolean", "rust": "bool" }, "salesOrderCustomerCode": { "typescript": "string | null", "rust": "Option<String>" }, "salesOrderItemCode": { "typescript": "string | null", "rust": "Option<String>" }, "mode": { "typescript": "RuntimeMode", "rust": "String" }, "label": { "typescript": "string", "rust": "String" }, "uiApiStatus": { "typescript": "string", "rust": "String" }, "diApiStatus": { "typescript": "string", "rust": "String" }, "sessionState": { "typescript": "string", "rust": "String" }, "hostInstance": { "typescript": "string | null", "rust": "Option<String>" }, "sessionGeneration": { "typescript": "number | null", "rust": "Option<i64>" }, "lastSuccessfulRequestEpochMs": { "typescript": "number | null", "rust": "Option<u64>" } } },
+    "CompanyInfo": { "rustName": "CompanyInfo", "fields": { "companyName": { "typescript": "string", "rust": "String" }, "databaseName": { "typescript": "string", "rust": "String" }, "sapVersion": { "typescript": "string", "rust": "String" }, "connectionMode": { "typescript": "RuntimeMode", "rust": "String" } } },
+    "ItemRecord": { "rustName": "Item", "fields": { "itemCode": { "typescript": "string", "rust": "String" }, "itemName": { "typescript": "string", "rust": "String" }, "itemGroup": { "typescript": "string", "rust": "String" }, "manufacturerCode": { "typescript": "number", "rust": "i32" }, "inventoryItem": { "typescript": "boolean", "rust": "bool" }, "salesItem": { "typescript": "boolean", "rust": "bool" }, "purchaseItem": { "typescript": "boolean", "rust": "bool" }, "valid": { "typescript": "boolean", "rust": "bool" }, "frozen": { "typescript": "boolean", "rust": "bool" }, "validFrom": { "typescript": "string | null", "rust": "Option<String>" }, "validTo": { "typescript": "string | null", "rust": "Option<String>" }, "frozenFrom": { "typescript": "string | null", "rust": "Option<String>" }, "frozenTo": { "typescript": "string | null", "rust": "Option<String>" }, "active": { "typescript": "boolean", "rust": "bool" }, "inventoryUom": { "typescript": "string | null", "rust": "Option<String>" } } },
+    "ItemLookupRequest": { "rustName": "ItemLookupRequest", "fields": { "itemCode": { "typescript": "string", "rust": "String" } } },
+    "ItemDraft": { "rustName": "ItemDraft", "fields": { "itemCode": { "typescript": "string", "rust": "String" }, "itemName": { "typescript": "string", "rust": "String" }, "itemGroup": { "typescript": "number", "rust": "i32" }, "manufacturerCode": { "typescript": "number", "rust": "i32" }, "inventoryItem": { "typescript": "boolean", "rust": "bool" }, "salesItem": { "typescript": "boolean", "rust": "bool" }, "purchaseItem": { "typescript": "boolean", "rust": "bool" } } },
+    "SalesOrderLineDraft": { "rustName": "SalesOrderLineDraft", "fields": { "itemCode": { "typescript": "string", "rust": "String" }, "quantity": { "typescript": "number", "rust": "f64" } } },
+    "SalesOrderDraft": { "rustName": "SalesOrderDraft", "fields": { "cardCode": { "typescript": "string", "rust": "String" }, "dueDate": { "typescript": "string", "rust": "String" }, "lines": { "typescript": "SalesOrderLineDraft[]", "rust": "Vec<SalesOrderLineDraft>" } } },
+    "OrderKeyRequest": { "rustName": "OrderKeyRequest", "fields": { "docEntry": { "typescript": "number", "rust": "i32" } } },
+    "OrderUpdateRequest": { "rustName": "OrderUpdateRequest", "fields": { "docEntry": { "typescript": "number", "rust": "i32" }, "dueDate": { "typescript": "string", "rust": "String" } } },
+    "SalesOrder": { "rustName": "SalesOrder", "fields": { "docEntry": { "typescript": "number", "rust": "i32" }, "docNum": { "typescript": "number", "rust": "i32" }, "cardCode": { "typescript": "string", "rust": "String" }, "dueDate": { "typescript": "string", "rust": "String" }, "status": { "typescript": "string", "rust": "String" }, "lines": { "typescript": "SalesOrderLineDraft[]", "rust": "Vec<SalesOrderLineDraft>" } } },
+    "DiagnosticEntry": { "rustName": "DiagnosticEntry", "fields": { "name": { "typescript": "string", "rust": "String" }, "status": { "typescript": "string", "rust": "String" }, "detail": { "typescript": "string", "rust": "String" }, "simulated": { "typescript": "boolean", "rust": "bool" } } },
+    "Diagnostics": { "rustName": "Diagnostics", "fields": { "appVersion": { "typescript": "string", "rust": "String" }, "operatingMode": { "typescript": "RuntimeMode", "rust": "String" }, "rustBackend": { "typescript": "string", "rust": "String" }, "tauriCommands": { "typescript": "string[]", "rust": "Vec<String>" }, "lastConnectionCheckEpochMs": { "typescript": "number | null", "rust": "Option<u64>" }, "sapLiveStatus": { "typescript": "string", "rust": "String" }, "entries": { "typescript": "DiagnosticEntry[]", "rust": "Vec<DiagnosticEntry>" } } },
+    "ConnectionTestResult": { "rustName": "ConnectionTestResult", "fields": { "success": { "typescript": "boolean", "rust": "bool" }, "checkedAtEpochMs": { "typescript": "number", "rust": "u64" }, "message": { "typescript": "string", "rust": "String" }, "simulated": { "typescript": "boolean", "rust": "bool" } } }
+  },
+  "error": {
+    "required": ["code", "message"], "fields": { "code": "AppErrorCode", "message": "string" },
+    "codes": [
+      { "value": "INVALID_INPUT", "source": "rust" }, { "value": "NOT_CONNECTED", "source": "rust" }, { "value": "ITEM_NOT_FOUND", "source": "rust" }, { "value": "ORDER_NOT_FOUND", "source": "rust" }, { "value": "WRITE_NOT_AUTHORIZED", "source": "rust" }, { "value": "HOST_UNAVAILABLE", "source": "rust" }, { "value": "HOST_DISCONNECTED", "source": "rust" }, { "value": "HOST_IDENTITY_REJECTED", "source": "rust" }, { "value": "AUTHENTICATION_FAILED", "source": "rust" }, { "value": "PROTOCOL_ERROR", "source": "rust" }, { "value": "PROTOCOL_INCOMPATIBLE", "source": "rust" }, { "value": "SESSION_INVALIDATED", "source": "rust" }, { "value": "REQUEST_TIMEOUT", "source": "rust" }, { "value": "UNAUTHORIZED_ITEM", "source": "rust" }, { "value": "UNAUTHORIZED_COMPANY", "source": "rust" }, { "value": "BUSY", "source": "rust" }, { "value": "BACKEND_UNAVAILABLE", "source": "rust" }, { "value": "SDK_ERROR", "source": "rust" }
+    ]
+  },
+  "limits": { "itemCodeMaxCharacters": 50, "characterCounting": "Unicode scalar values", "itemCodeControlCharactersAllowed": false }
+}

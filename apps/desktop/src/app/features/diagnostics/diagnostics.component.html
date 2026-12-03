@@ -1,0 +1,87 @@
+<section class="page" aria-labelledby="diagnostics-title" [attr.aria-busy]="loading()">
+  <div class="page-heading">
+    <div>
+      <h1 id="diagnostics-title">Diagnostics</h1>
+      <p>Local host and SAP connection checks</p>
+    </div>
+    <p-button
+      label="Test connection"
+      icon="pi pi-refresh"
+      [loading]="testing()"
+      [disabled]="testing() || loading()"
+      (onClick)="runConnectionTest()"
+    />
+  </div>
+  @if (loading()) {
+    <div role="status" aria-label="Loading diagnostics">
+      <div class="diagnostics-summary" aria-hidden="true">
+        @for (slot of [1, 2, 3]; track slot) {
+          <div><p-skeleton width="5rem" /><p-skeleton width="8rem" height="1.5rem" /></div>
+        }
+      </div>
+      <div class="skeleton-section" aria-hidden="true">
+        <p-skeleton width="100%" height="4rem" /><p-skeleton width="100%" height="4rem" />
+      </div>
+    </div>
+  } @else if (diagnostics(); as currentDiagnostics) {
+    <div class="diagnostics-summary">
+      <div>
+        <span>Application</span><strong>v{{ currentDiagnostics.appVersion }}</strong>
+      </div>
+      <div><span>Mode</span><strong class="accent-value">LIVE</strong></div>
+      <div>
+        <span>Rust backend</span><strong>{{ currentDiagnostics.rustBackend }}</strong>
+      </div>
+    </div>
+    <section class="diagnostic-list" aria-label="Diagnostic checks">
+      @for (entry of currentDiagnostics.entries; track entry.name) {
+        <article>
+          <div>
+            <span class="diagnostic-name">{{ entry.name }}</span
+            ><span>{{ entry.detail }}</span>
+          </div>
+          <p-tag
+            [value]="entry.status"
+            [severity]="
+              entry.status === 'AVAILABLE' ||
+              entry.status === 'AUTHENTICATED' ||
+              entry.status === 'ACTIVE'
+                ? 'success'
+                : 'warn'
+            "
+          />
+        </article>
+      }
+    </section>
+    <div class="diagnostic-footer">
+      <div>
+        <span>Commands</span
+        ><strong>{{ currentDiagnostics.tauriCommands.length }} allowlisted</strong>
+      </div>
+      <div>
+        <span>Last check</span
+        ><strong>
+          @if (currentDiagnostics.lastConnectionCheckEpochMs; as checkedAt) {
+            {{ checkedAt | date: 'medium' }}
+          } @else {
+            Not run
+          }
+        </strong>
+      </div>
+      <div>
+        <span>SAP</span><strong>{{ currentDiagnostics.sapLiveStatus }}</strong>
+      </div>
+    </div>
+  }
+  @if (testResult(); as result) {
+    <div class="state-panel success-state" role="status">
+      <strong>Connection check passed</strong><span>{{ result.message }}</span>
+    </div>
+  }
+  @if (error(); as currentError) {
+    <div class="state-panel error" role="alert">
+      <strong>{{ currentError.code }}</strong
+      ><span>{{ currentError.message }}</span>
+    </div>
+  }
+</section>

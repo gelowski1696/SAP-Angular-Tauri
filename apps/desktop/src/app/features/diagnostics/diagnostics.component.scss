@@ -1,0 +1,105 @@
+.diagnostics-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.diagnostics-summary div {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 0 var(--space-6);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.diagnostics-summary div:first-child {
+  padding-left: 0;
+}
+.diagnostics-summary div:last-child {
+  border-right: 0;
+}
+
+.diagnostics-summary span,
+.diagnostic-footer span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.diagnostics-summary strong {
+  color: var(--text-strong);
+  font-size: 16px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-list {
+  margin-top: var(--space-4);
+}
+
+.diagnostic-list article {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.diagnostic-list article > div {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.diagnostic-name {
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.diagnostic-footer {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-6);
+  margin-top: var(--space-6);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-default);
+}
+
+.diagnostic-footer div {
+  display: grid;
+  gap: var(--space-1);
+}
+.diagnostic-footer strong {
+  color: var(--text-default);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+  .diagnostics-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-4);
+  }
+  .diagnostics-summary div {
+    padding: 0;
+    border-right: 0;
+  }
+  .diagnostic-footer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .diagnostic-list article {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+}

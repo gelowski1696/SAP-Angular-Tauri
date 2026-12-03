@@ -1,0 +1,182 @@
+<section class="page" aria-labelledby="item-lookup-title">
+  <div class="page-heading">
+    <div>
+      <h1 id="item-lookup-title">Items</h1>
+      <p>Find an item by code.</p>
+    </div>
+    @if (canWrite()) {
+      <p-button label="New item" icon="pi pi-plus" (onClick)="newItem()" />
+    }
+  </div>
+  <section class="lookup-workspace" aria-label="Item search">
+    <form (submit)="submit($event)" novalidate>
+      <label for="item-code">Item code</label>
+      <div class="search-row">
+        <input
+          id="item-code"
+          pInputText
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          aria-required="true"
+          placeholder="Item code"
+          [formControl]="itemCode"
+          [attr.aria-invalid]="itemCode.touched && itemCode.invalid"
+          [attr.aria-describedby]="itemCode.touched && itemCode.invalid ? 'item-code-error' : null"
+        />
+        <p-button
+          type="submit"
+          label="Search"
+          icon="pi pi-search"
+          [loading]="loading()"
+          [disabled]="loading()"
+        />
+      </div>
+      @if (itemCode.touched && itemCode.invalid) {
+        <p id="item-code-error" class="field-message error-text">{{ validationMessage() }}</p>
+      }
+    </form>
+  </section>
+  <div class="result-region" aria-live="polite" [attr.aria-busy]="loading()">
+    @if (notice(); as message) {
+      <p class="field-message" role="status">{{ message }}</p>
+    }
+    @if (loading()) {
+      <article class="item-result" role="status" aria-label="Loading item">
+        <div class="skeleton-section item-skeleton" aria-hidden="true">
+          <p-skeleton width="4rem" /><p-skeleton width="70%" height="2rem" /><p-skeleton
+            width="6rem"
+          />
+          <div class="skeleton-grid">
+            @for (slot of [1, 2, 3, 4, 5, 6]; track slot) {
+              <p-skeleton width="100%" height="3rem" />
+            }
+          </div>
+        </div>
+      </article>
+    } @else if (error(); as currentError) {
+      <div
+        class="state-panel"
+        [class.error]="currentError.code !== 'ITEM_NOT_FOUND'"
+        [class.not-found]="currentError.code === 'ITEM_NOT_FOUND'"
+        role="alert"
+      >
+        <span class="state-code">{{ currentError.code }}</span
+        ><strong>{{
+          currentError.code === 'ITEM_NOT_FOUND' ? 'Item not found' : 'Lookup unavailable'
+        }}</strong
+        ><span>{{ currentError.message }}</span>
+      </div>
+    } @else if (item(); as currentItem) {
+      <article class="item-result">
+        <header>
+          <div>
+            <span class="eyebrow">Item group {{ currentItem.itemGroup }}</span>
+            <h2>{{ currentItem.itemName }}</h2>
+            <code>{{ currentItem.itemCode }}</code>
+          </div>
+          <p-tag
+            [value]="currentItem.active ? 'Active' : 'Inactive'"
+            [severity]="currentItem.active ? 'success' : 'warn'"
+          />
+        </header>
+        <dl class="item-attributes">
+          <div>
+            <dt>Inventory</dt>
+            <dd>{{ currentItem.inventoryItem ? 'Yes' : 'No' }}</dd>
+          </div>
+          <div>
+            <dt>Manufacturer code</dt>
+            <dd>{{ currentItem.manufacturerCode }}</dd>
+          </div>
+          <div>
+            <dt>Sales</dt>
+            <dd>{{ currentItem.salesItem ? 'Yes' : 'No' }}</dd>
+          </div>
+          <div>
+            <dt>Purchase</dt>
+            <dd>{{ currentItem.purchaseItem ? 'Yes' : 'No' }}</dd>
+          </div>
+          <div>
+            <dt>Inventory UoM</dt>
+            <dd>{{ currentItem.inventoryUom ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt>Valid</dt>
+            <dd>{{ currentItem.valid ? 'Yes' : 'No' }}</dd>
+          </div>
+          <div>
+            <dt>Frozen</dt>
+            <dd>{{ currentItem.frozen ? 'Yes' : 'No' }}</dd>
+          </div>
+          <div>
+            <dt>Valid from / to</dt>
+            <dd>{{ currentItem.validFrom ?? '—' }} / {{ currentItem.validTo ?? '—' }}</dd>
+          </div>
+          <div>
+            <dt>Frozen from / to</dt>
+            <dd>{{ currentItem.frozenFrom ?? '—' }} / {{ currentItem.frozenTo ?? '—' }}</dd>
+          </div>
+        </dl>
+        <footer>
+          @if (canWrite()) {
+            <div class="item-actions">
+              <p-button label="Edit" icon="pi pi-pencil" [text]="true" (onClick)="editItem()" />
+              <p-button
+                [label]="confirmRemoval() ? 'Confirm removal' : 'Remove'"
+                icon="pi pi-trash"
+                severity="danger"
+                [text]="true"
+                (onClick)="removeItem()"
+              />
+              @if (confirmRemoval()) {
+                <p-button label="Keep item" [text]="true" (onClick)="confirmRemoval.set(false)" />
+              }
+            </div>
+          } @else {
+            Read-only response from the authenticated SAP host.
+          }
+        </footer>
+      </article>
+    } @else {
+      <div class="empty-state">
+        <span class="empty-glyph pi pi-search" aria-hidden="true"></span
+        ><strong>Find an item</strong><span>Enter an item code to view its SAP record.</span>
+      </div>
+    }
+  </div>
+  @if (!canWrite()) {
+    <p class="field-message">Item changes are unavailable under the current SAP profile.</p>
+  }
+  @if (editing(); as mode) {
+    <section class="item-editor" aria-label="Item details">
+      <h2>{{ mode === 'create' ? 'New item' : 'Edit item' }}</h2>
+      <div class="editor-grid">
+        <label
+          >Item name <input pInputText type="text" [formControl]="itemName" maxlength="200"
+        /></label>
+        <label
+          >Item group <input pInputText type="number" min="0" [formControl]="itemGroup"
+        /></label>
+        <label
+          >Manufacturer code
+          <input pInputText type="number" min="-1" [formControl]="manufacturerCode"
+        /></label>
+      </div>
+      <div class="editor-flags">
+        <label><input type="checkbox" [formControl]="inventoryItem" /> Inventory</label>
+        <label><input type="checkbox" [formControl]="salesItem" /> Sales</label>
+        <label><input type="checkbox" [formControl]="purchaseItem" /> Purchase</label>
+      </div>
+      <div class="item-actions">
+        <p-button
+          label="Save item"
+          icon="pi pi-check"
+          [loading]="loading()"
+          (onClick)="saveItem()"
+        />
+        <p-button label="Cancel" [text]="true" (onClick)="editing.set(null)" />
+      </div>
+    </section>
+  }
+</section>

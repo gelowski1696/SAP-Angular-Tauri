@@ -1,0 +1,6 @@
+<Project>
+  <!-- Copy to SapSdk.Local.props (ignored) only when automatic SDK discovery is unsuitable. -->
+  <PropertyGroup>
+    <SAPBusinessOneSdkPath Condition="'$(SAPBusinessOneSdkPath)' == ''">C:\Path\To\Installed\SAPBusinessOneSDK.dll</SAPBusinessOneSdkPath>
+  </PropertyGroup>
+</Project>

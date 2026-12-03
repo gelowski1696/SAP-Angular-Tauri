@@ -1,0 +1,170 @@
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { describe, expect, it, vi } from 'vitest';
+import { App } from './app';
+import { SapClientService } from './core/services/sap-client.service';
+
+describe('App', () => {
+  it('shows only the live connection boundary in persistent chrome', async () => {
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [provideRouter([])],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('LIVE · READ ONLY');
+    expect(element.textContent).toContain('SAP disconnected');
+    expect(element.textContent).not.toContain('Mock');
+    fixture.destroy();
+  });
+
+  it('switches between light and dark themes', async () => {
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [provideRouter([])],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.toggleTheme();
+    expect(fixture.componentInstance.theme()).toBe('dark');
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+  });
+
+  it('invalidates live item and dashboard generations after host loss', async () => {
+    const modeGeneration = signal(0);
+    const connected = {
+      connected: true,
+      hostConnected: true,
+      authenticated: true,
+      crudAuthorized: false,
+      salesOrderAuthorized: false,
+      salesOrderCustomerCode: null,
+      salesOrderItemCode: null,
+      mode: 'LIVE' as const,
+      label: 'Connected',
+      uiApiStatus: 'CONNECTED',
+      diApiStatus: 'CONNECTED',
+      sessionState: 'CONNECTED',
+      hostInstance: 'host-one',
+      sessionGeneration: 1,
+      lastSuccessfulRequestEpochMs: null,
+    };
+    const getConnectionStatus = vi.fn().mockResolvedValue({
+      ...connected,
+      connected: false,
+      hostConnected: false,
+      authenticated: false,
+      crudAuthorized: false,
+      salesOrderAuthorized: false,
+      salesOrderCustomerCode: null,
+      salesOrderItemCode: null,
+      uiApiStatus: 'DISCONNECTED',
+      diApiStatus: 'DISCONNECTED',
+      sessionState: 'HOST_UNAVAILABLE',
+    });
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        provideRouter([]),
+        {
+          provide: SapClientService,
+          useValue: { modeGeneration, getConnectionStatus },
+        },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.connection.set(connected);
+    fixture.componentInstance.modeError.set({
+      code: 'HOST_UNAVAILABLE',
+      message: 'Old host lost.',
+    });
+    await fixture.componentInstance.refreshLiveConnection();
+    expect(fixture.componentInstance.connection()?.connected).toBe(false);
+    expect(fixture.componentInstance.modeError()).toBeNull();
+    expect(modeGeneration()).toBe(1);
+    fixture.destroy();
+  });
+
+  it('invalidates live results when a new authenticated host replaces the old host', async () => {
+    const modeGeneration = signal(0);
+    const connected = {
+      connected: true,
+      hostConnected: true,
+      authenticated: true,
+      crudAuthorized: false,
+      salesOrderAuthorized: false,
+      salesOrderCustomerCode: null,
+      salesOrderItemCode: null,
+      mode: 'LIVE' as const,
+      label: 'Connected',
+      uiApiStatus: 'CONNECTED',
+      diApiStatus: 'CONNECTED',
+      sessionState: 'CONNECTED',
+      hostInstance: 'old-host',
+      sessionGeneration: 1,
+      lastSuccessfulRequestEpochMs: null,
+    };
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        provideRouter([]),
+        {
+          provide: SapClientService,
+          useValue: {
+            modeGeneration,
+            getConnectionStatus: vi
+              .fn()
+              .mockResolvedValue({ ...connected, hostInstance: 'new-host' }),
+          },
+        },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.connection.set(connected);
+    await fixture.componentInstance.refreshLiveConnection();
+    expect(modeGeneration()).toBe(1);
+    expect(fixture.componentInstance.connection()?.hostInstance).toBe('new-host');
+    fixture.destroy();
+  });
+
+  it('retains a connected session during a transient busy status poll', async () => {
+    const modeGeneration = signal(0);
+    const connected = {
+      connected: true,
+      hostConnected: true,
+      authenticated: true,
+      crudAuthorized: false,
+      salesOrderAuthorized: false,
+      salesOrderCustomerCode: null,
+      salesOrderItemCode: null,
+      mode: 'LIVE' as const,
+      label: 'Connected',
+      uiApiStatus: 'CONNECTED',
+      diApiStatus: 'CONNECTED',
+      sessionState: 'CONNECTED',
+      hostInstance: 'host-one',
+      sessionGeneration: 1,
+      lastSuccessfulRequestEpochMs: null,
+    };
+    const client = {
+      modeGeneration,
+      connection: signal<typeof connected | null>(connected),
+      getConnectionStatus: vi.fn().mockResolvedValue({
+        ...connected,
+        connected: false,
+        sessionState: 'BUSY',
+      }),
+    };
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [provideRouter([]), { provide: SapClientService, useValue: client }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.connection.set(connected);
+    await fixture.componentInstance.refreshLiveConnection();
+    expect(fixture.componentInstance.connection()?.connected).toBe(true);
+    expect(modeGeneration()).toBe(0);
+    fixture.destroy();
+  });
+});

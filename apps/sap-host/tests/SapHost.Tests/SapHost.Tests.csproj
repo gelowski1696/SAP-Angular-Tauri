@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>SapHost.Tests</AssemblyName>
+    <RootNamespace>SapHost.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\SapHost.Core\SapHost.Core.csproj" />
+    <ProjectReference Include="..\..\src\SapHost.Ipc\SapHost.Ipc.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,59 @@
+<div class="app-shell">
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="app-header">
+    <a class="brand" routerLink="/dashboard" aria-label="SAP B1 Companion home">
+      <span class="brand-mark" aria-hidden="true">B1</span>
+      <strong>SAP B1 Companion</strong>
+    </a>
+    <div class="header-actions">
+      <p-tag
+        [value]="connection()?.connected ? 'SAP connected' : 'SAP disconnected'"
+        [severity]="connection()?.connected ? 'success' : 'warn'"
+        data-testid="connection-status"
+      />
+      <p-button
+        [icon]="theme() === 'light' ? 'pi pi-moon' : 'pi pi-sun'"
+        [text]="true"
+        [rounded]="true"
+        (onClick)="toggleTheme()"
+        [ariaLabel]="themeLabel()"
+      />
+    </div>
+  </header>
+
+  <aside class="side-nav" aria-label="Primary navigation">
+    <nav>
+      <a routerLink="/dashboard" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><i class="pi pi-home" aria-hidden="true"></i><span>Overview</span></a
+      >
+      <a routerLink="/items" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><i class="pi pi-box" aria-hidden="true"></i><span>Items</span></a
+      >
+      <a routerLink="/sales-orders" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><i class="pi pi-file-edit" aria-hidden="true"></i><span>Sales orders</span></a
+      >
+      <a routerLink="/diagnostics" routerLinkActive="active" ariaCurrentWhenActive="page"
+        ><i class="pi pi-heart" aria-hidden="true"></i><span>Diagnostics</span></a
+      >
+    </nav>
+    <div class="nav-context">
+      <span class="eyebrow">Session</span>
+      <strong>{{ connection()?.sessionState ?? 'Checking host' }}</strong>
+      @if (modeError(); as error) {
+        <span class="mode-error">{{ error.code }}</span>
+      }
+    </div>
+  </aside>
+
+  <main class="workspace" id="main-content" tabindex="-1"><router-outlet /></main>
+
+  <footer class="status-bar">
+    <span class="status-bar-mode">{{
+      connection()?.salesOrderAuthorized ? 'LIVE · SALES ORDER TEST' : 'LIVE · READ ONLY'
+    }}</span>
+    <span class="status-spacer"></span>
+    <span>IPC {{ connection()?.hostConnected ? 'authenticated' : 'unavailable' }}</span>
+    <span>UI API {{ connection()?.uiApiStatus ?? 'unknown' }}</span>
+    <span>DI API {{ connection()?.diApiStatus ?? 'unknown' }}</span>
+  </footer>
+</div>
