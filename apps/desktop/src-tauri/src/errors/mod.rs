@@ -138,6 +138,12 @@ impl AppError {
     }
 
     pub fn from_host_failure(code: &str, diagnostic_code: &str) -> Self {
+        if code == "ACCESS_DENIED" && diagnostic_code == "IPC_REPORT_QUERY_NOT_AUTHORIZED" {
+            return Self {
+                code: "REPORT_NOT_AUTHORIZED",
+                message: "Report query execution is not enabled for this SAP company.".into(),
+            };
+        }
         if code == "ACCESS_DENIED" && diagnostic_code == "IPC_ORDER_NOT_IN_SESSION" {
             return Self::order_not_in_session();
         }
@@ -173,6 +179,10 @@ impl AppError {
             "UNAUTHORIZED_COMPANY" => Self::unauthorized_company(),
             "BUSY" => Self::busy(),
             "TIMEOUT" => Self::request_timeout(),
+            "RESULT_TOO_LARGE" => Self {
+                code: "RESULT_TOO_LARGE",
+                message: "The report is too large. Add filters and run it again.".into(),
+            },
             "SESSION_INVALIDATED" | "SESSION_CHANGED" => Self::session_invalidated(),
             "HOST_SHUTTING_DOWN" => Self::host_disconnected(),
             "PROTOCOL_ERROR" => Self::protocol_error(),

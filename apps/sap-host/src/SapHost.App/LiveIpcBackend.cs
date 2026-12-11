@@ -17,12 +17,16 @@ namespace SapHost.App
         private readonly string expectedCompany;
         private readonly string allowedItemCode;
         private readonly bool allItemReads;
+        private readonly bool reportReadAuthorized;
         private readonly bool allSalesOrderReads;
         private readonly bool allSalesOrderCreates;
+        private readonly bool allSalesOrderModifications;
         private readonly string salesOrderCustomerCode;
         private readonly string salesOrderItemCode;
         private int createdOrderDocEntry;
         private bool orderCreationAttempted;
+        private readonly HashSet<string> attemptedExternalReferences =
+            new HashSet<string>(StringComparer.Ordinal);
 
         public LiveIpcBackend(
             StaDispatcher dispatcher,
@@ -34,8 +38,10 @@ namespace SapHost.App
             string expectedCompany,
             string allowedItemCode,
             bool allItemReads,
+            bool reportReadAuthorized,
             bool allSalesOrderReads,
             bool allSalesOrderCreates,
+            bool allSalesOrderModifications,
             string salesOrderCustomerCode,
             string salesOrderItemCode)
         {
@@ -48,8 +54,13 @@ namespace SapHost.App
             this.expectedCompany = expectedCompany ?? throw new ArgumentNullException(nameof(expectedCompany));
             this.allowedItemCode = allowedItemCode ?? throw new ArgumentNullException(nameof(allowedItemCode));
             this.allItemReads = allItemReads;
+            this.reportReadAuthorized = reportReadAuthorized;
             this.allSalesOrderReads = allSalesOrderReads;
             this.allSalesOrderCreates = allSalesOrderCreates;
+            if (allSalesOrderModifications && (!allSalesOrderCreates || !allSalesOrderReads))
+                throw new ArgumentException("Sales-order modifications require create and read scope.",
+                    nameof(allSalesOrderModifications));
+            this.allSalesOrderModifications = allSalesOrderModifications;
             this.salesOrderCustomerCode = salesOrderCustomerCode;
             this.salesOrderItemCode = salesOrderItemCode;
         }
@@ -104,6 +115,55 @@ namespace SapHost.App
             }).GetAwaiter().GetResult();
         }
 
+        public HostResult<ItemCatalogPage> ListItems(string query, string filterBy, string sortBy,
+            bool descending, int page, int pageSize, bool refresh)
+        {
+            return dispatcher.InvokeAsync(() =>
+            {
+                HostResult<CompanyInfo> company = VerifiedCompany();
+                if (!company.IsSuccess) return HostResult<ItemCatalogPage>.Failure(company.Error);
+                if (allItemReads)
+                    return reads.ListItems(session, query, filterBy, sortBy, descending, page, pageSize, refresh);
+
+                HostResult<ItemInfo> allowed = reads.GetItem(session, allowedItemCode);
+                if (!allowed.IsSuccess) return HostResult<ItemCatalogPage>.Failure(allowed.Error);
+                HostResult<ItemCatalogSelection> selected = ItemCatalog.Select(
+                    new[] { new ItemCatalogEntry(allowed.Value.ItemCode, allowed.Value.ItemName) },
+                    query, filterBy, sortBy, descending, page, pageSize);
+                if (!selected.IsSuccess) return HostResult<ItemCatalogPage>.Failure(selected.Error);
+                return HostResult<ItemCatalogPage>.Success(new ItemCatalogPage(
+                    selected.Value.Items.Count == 0 ? new ItemInfo[0] : new[] { allowed.Value },
+                    selected.Value.Total, page, pageSize));
+            }).GetAwaiter().GetResult();
+        }
+
+        public HostResult<CompiledReportQuery> CompileReportQuery(ReportQueryDefinition definition) =>
+            dispatcher.InvokeAsync(() =>
+            {
+                HostResult<CompanyInfo> company = VerifiedCompany();
+                return company.IsSuccess
+                    ? ReportQueryCompiler.Compile(definition)
+                    : HostResult<CompiledReportQuery>.Failure(company.Error);
+            }).GetAwaiter().GetResult();
+
+        public HostResult<ReportQueryPage> ExecuteReportQuery(ReportQueryDefinition definition,
+            int page, int pageSize)
+        {
+            if (!reportReadAuthorized) return HostResult<ReportQueryPage>.Failure(new HostError(
+                HostErrorCode.AccessDenied, "Report query execution is outside the assigned company scope.",
+                "IPC_REPORT_QUERY_NOT_AUTHORIZED"));
+            return dispatcher.InvokeAsync(() =>
+            {
+                HostResult<CompanyInfo> company = VerifiedCompany();
+                if (!company.IsSuccess) return HostResult<ReportQueryPage>.Failure(company.Error);
+                HostResult<ReportQueryPage> result = sdkSession.ExecuteReportQuery(definition, page, pageSize);
+                if (!result.IsSuccess) return result;
+                HostResult<CompanyInfo> after = VerifiedCompany();
+                return after.IsSuccess
+                    ? result : HostResult<ReportQueryPage>.Failure(after.Error);
+            }).GetAwaiter().GetResult();
+        }
+
         public HostResult<string> CreateItem(ItemDraft draft) => WriteDenied<string>();
         public HostResult<bool> UpdateItem(ItemDraft draft) => WriteDenied<bool>();
         public HostResult<bool> RemoveItem(string itemCode) => WriteDenied<bool>();
@@ -144,6 +204,12 @@ namespace SapHost.App
                         if (!item.Value.SalesItem || !item.Value.Active || item.Value.Frozen)
                             return InvalidOrder<int>();
                     }
+                    if (draft.ExternalReference != null &&
+                        !attemptedExternalReferences.Add(draft.ExternalReference.Trim()))
+                        return HostResult<int>.Failure(new HostError(
+                            HostErrorCode.InvalidInput,
+                            "This external reference was already attempted in this host session. Verify it in SAP before retrying.",
+                            "IPC_EXTERNAL_REFERENCE_REPLAY"));
                     return crud.CreateSalesOrder(session, draft);
                 }).GetAwaiter().GetResult();
             }
@@ -174,6 +240,25 @@ namespace SapHost.App
 
         private HostResult<T> RunOrder<T>(Func<HostResult<T>> operation, int docEntry = 0)
         {
+            if (allSalesOrderModifications)
+            {
+                if (docEntry <= 0) return HostResult<T>.Failure(new HostError(
+                    HostErrorCode.InvalidInput, "Enter a valid sales order DocEntry.",
+                    "IPC_ORDER_DOC_ENTRY_INVALID"));
+                return dispatcher.InvokeAsync(() =>
+                {
+                    HostResult<CompanyInfo> company = VerifiedCompany();
+                    if (!company.IsSuccess) return HostResult<T>.Failure(company.Error);
+                    HostResult<SalesOrderInfo> order = crud.GetSalesOrder(session, docEntry);
+                    if (!order.IsSuccess) return HostResult<T>.Failure(order.Error);
+                    if (!string.Equals(order.Value.Status, "Open", StringComparison.Ordinal))
+                        return HostResult<T>.Failure(new HostError(
+                            HostErrorCode.InvalidInput,
+                            "Only an open sales order can be updated or cancelled.",
+                            "IPC_ORDER_NOT_OPEN"));
+                    return operation();
+                }).GetAwaiter().GetResult();
+            }
             if (!SalesOrderAuthorized) return WriteDenied<T>();
             if (docEntry != 0 && !SalesOrderScopePolicy.CanWrite(createdOrderDocEntry, docEntry))
                 return OrderNotInSession<T>();
@@ -214,8 +299,10 @@ namespace SapHost.App
                 { "uiApiConnected", sessionCurrent },
                 { "diApiConnected", authorized },
                 { "crudAuthorized", false },
+                { "reportReadAuthorized", authorized && reportReadAuthorized },
                 { "salesOrderAuthorized", authorized && (SalesOrderAuthorized || allSalesOrderCreates) },
-                { "salesOrderModifyAuthorized", authorized && SalesOrderAuthorized },
+                { "salesOrderModifyAuthorized", authorized &&
+                    (SalesOrderAuthorized || allSalesOrderModifications) },
                 { "salesOrderReadAuthorized", authorized && (allSalesOrderReads || SalesOrderAuthorized) },
                 { "salesOrderCustomerCode", authorized && SalesOrderAuthorized ? salesOrderCustomerCode : null },
                 { "salesOrderItemCode", authorized && SalesOrderAuthorized ? salesOrderItemCode : null },

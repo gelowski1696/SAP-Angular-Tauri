@@ -27,7 +27,8 @@ namespace SapHost.Core
         private PackagedLiveProfile(string hostSha256, string companionSha256, string identifier,
             LiveTestAuthorization authorization, bool allItemReads, bool allSalesOrderReads,
             string salesOrderCustomerCode, string salesOrderItemCode,
-            string[] runtimeAllowedCompanies, bool allSalesOrderCreates)
+            string[] runtimeAllowedCompanies, bool allSalesOrderCreates,
+            bool allSalesOrderModifications)
         {
             HostSha256 = hostSha256;
             CompanionSha256 = companionSha256;
@@ -39,6 +40,7 @@ namespace SapHost.Core
             SalesOrderItemCode = salesOrderItemCode;
             RuntimeAllowedCompanies = runtimeAllowedCompanies;
             AllSalesOrderCreates = allSalesOrderCreates;
+            AllSalesOrderModifications = allSalesOrderModifications;
         }
 
         public string HostSha256 { get; }
@@ -54,6 +56,7 @@ namespace SapHost.Core
         public bool RuntimeCompanyScope => RuntimeAllowedCompanies != null;
         public bool OmitUiIdentifier => RuntimeCompanyScope;
         public bool AllSalesOrderCreates { get; }
+        public bool AllSalesOrderModifications { get; }
 
         public override string ToString() =>
             "PackagedLiveProfile(Company=" + LiveAuthorization.ExpectedCompany +
@@ -108,6 +111,7 @@ namespace SapHost.Core
             string itemCode = null;
             string[] allowedCompanies = null;
             bool allSalesOrderCreates = lines.Length == 28;
+            bool allSalesOrderModifications = false;
             if (lines.Length == 22 || runtimeCompanyScope)
             {
                 if (lines[17] != "ItemReadScope=ALL" ||
@@ -121,10 +125,17 @@ namespace SapHost.Core
                 allSalesOrderReads = true;
                 if (runtimeCompanyScope)
                 {
-                    if (allSalesOrderCreates && (lines[25] != "SalesOrderCreateScope=ALL" ||
-                        lines[26] != "SalesOrderUpdateApproved=false" ||
-                        lines[27] != "SalesOrderCancelApproved=false"))
-                        return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
+                    if (allSalesOrderCreates)
+                    {
+                        if (lines[25] != "SalesOrderCreateScope=ALL" ||
+                            (lines[26] != "SalesOrderUpdateApproved=false" &&
+                             lines[26] != "SalesOrderUpdateApproved=true"))
+                            return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
+                        allSalesOrderModifications = lines[26] == "SalesOrderUpdateApproved=true";
+                        if (lines[27] != (allSalesOrderModifications
+                            ? "SalesOrderCancelApproved=true" : "SalesOrderCancelApproved=false"))
+                            return Invalid("PACKAGED_PROFILE_APPROVAL_INVALID");
+                    }
                     string companyList = Extract(lines[23], "AllowedCompanies=");
                     allowedCompanies = companyList?.Split(',');
                     if (allowedCompanies == null || allowedCompanies.Length == 0 ||
@@ -155,7 +166,7 @@ namespace SapHost.Core
             return HostResult<PackagedLiveProfile>.Success(new PackagedLiveProfile(
                 hostHash, companionHash, identifier, authorization.Value,
                 allItemReads, allSalesOrderReads, customerCode, itemCode, allowedCompanies,
-                allSalesOrderCreates));
+                allSalesOrderCreates, allSalesOrderModifications));
         }
 
         private static string Extract(string line, string prefix) =>

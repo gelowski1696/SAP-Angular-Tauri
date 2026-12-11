@@ -13,6 +13,11 @@ namespace SapHost.Ipc
         bool IsSessionCurrent(string sessionId, long generation);
         HostResult<CompanyInfo> GetCompanyInfo();
         HostResult<ItemInfo> GetItem(string itemCode);
+        HostResult<ItemCatalogPage> ListItems(string query, string filterBy, string sortBy,
+            bool descending, int page, int pageSize, bool refresh);
+        HostResult<CompiledReportQuery> CompileReportQuery(ReportQueryDefinition definition);
+        HostResult<ReportQueryPage> ExecuteReportQuery(ReportQueryDefinition definition,
+            int page, int pageSize);
         HostResult<string> CreateItem(ItemDraft draft);
         HostResult<bool> UpdateItem(ItemDraft draft);
         HostResult<bool> RemoveItem(string itemCode);
@@ -112,6 +117,46 @@ namespace SapHost.Ipc
                     "FAKE-UOM"));
             });
         }
+
+        public HostResult<ItemCatalogPage> ListItems(string query, string filterBy, string sortBy,
+            bool descending, int page, int pageSize, bool refresh)
+        {
+            var catalog = new List<ItemCatalogEntry>
+            {
+                new ItemCatalogEntry(FakeAllowedItemCode, "PHASE 3A FAKE ITEM - NO SAP COM")
+            };
+            lock (gate)
+            {
+                foreach (ItemDraft draft in items.Values)
+                    catalog.Add(new ItemCatalogEntry(draft.ItemCode, draft.ItemName));
+            }
+            HostResult<ItemCatalogSelection> selection = ItemCatalog.Select(
+                catalog, query, filterBy, sortBy, descending, page, pageSize);
+            if (!selection.IsSuccess) return HostResult<ItemCatalogPage>.Failure(selection.Error);
+            var rows = new List<ItemInfo>();
+            foreach (ItemCatalogEntry entry in selection.Value.Items)
+            {
+                HostResult<ItemInfo> item = GetItem(entry.ItemCode);
+                if (!item.IsSuccess) return HostResult<ItemCatalogPage>.Failure(item.Error);
+                rows.Add(item.Value);
+            }
+            return HostResult<ItemCatalogPage>.Success(new ItemCatalogPage(
+                rows, selection.Value.Total, page, pageSize));
+        }
+
+        public HostResult<CompiledReportQuery> CompileReportQuery(ReportQueryDefinition definition) =>
+            Execute(() => ReportQueryCompiler.Compile(definition));
+
+        public HostResult<ReportQueryPage> ExecuteReportQuery(ReportQueryDefinition definition,
+            int page, int pageSize) => Execute(() =>
+        {
+            HostResult<CompiledReportQuery> compiled = ReportQueryCompiler.Compile(definition);
+            if (!compiled.IsSuccess) return HostResult<ReportQueryPage>.Failure(compiled.Error);
+            var values = new string[compiled.Value.ResultFields.Count];
+            for (int index = 0; index < values.Length; index++)
+                values[index] = compiled.Value.ResultFields[index] == "rowCount" ? "1" : "FAKE";
+            return ReportQueryLimits.SelectPage(compiled.Value, new[] { values }, page, pageSize, 1);
+        });
 
         public HostResult<string> CreateItem(ItemDraft draft) => Execute(() =>
         {

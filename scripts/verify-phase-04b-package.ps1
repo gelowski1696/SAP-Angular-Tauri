@@ -18,7 +18,8 @@ $allowed = @(
     'host/SapHost.Core.dll',
     'host/SapHost.Ipc.dll',
     'host/SapHost.Sdk.dll',
-    'host/companion/sap-b1-companion.exe'
+    'host/companion/sap-b1-companion.exe',
+    'host/SapHost.AssignedPackage.policy'
 )
 $manifestPath = Join-Path $root 'manifest.json'
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw 'Package manifest is missing.' }
@@ -60,6 +61,26 @@ foreach ($entry in $entries) {
     if ($file.Length -ne $entry.size) { throw "Package file size mismatch: $($entry.path)" }
     $digest = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
     if ($digest -cne $entry.sha256) { throw "Package file hash mismatch: $($entry.path)" }
+}
+
+$policyLines = @(Get-Content -LiteralPath (Join-Path $root 'host\SapHost.AssignedPackage.policy'))
+if ($policyLines.Count -ne 11 -or $policyLines[0] -cne 'Mode=SAP_ASSIGNED_AUTO_V1' -or
+    $policyLines[1] -cnotmatch '^ExpectedBuild=[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,5}$' -or
+    $policyLines[2] -cne 'AssignmentProperty=B1AT_SCOPE' -or
+    $policyLines[3] -cne 'AssignmentValue=SALES_ORDER_WRITE') {
+    throw 'Assigned package policy metadata is invalid.'
+}
+$payload = @(
+    'host/SapHost.App.exe', 'host/SapHost.App.exe.config',
+    'host/SapHost.Core.dll', 'host/SapHost.Ipc.dll', 'host/SapHost.Sdk.dll',
+    'host/Assets/companion-menu.bmp', 'host/companion/sap-b1-companion.exe'
+)
+for ($index = 0; $index -lt $payload.Count; $index++) {
+    $relative = $payload[$index].Substring(5)
+    $expected = "FileSha256:$relative=$((Get-FileHash -LiteralPath (Join-Path $root ($payload[$index].Replace('/', '\'))) -Algorithm SHA256).Hash)"
+    if ($policyLines[$index + 4] -cne $expected) {
+        throw "Assigned package policy digest mismatch: $relative"
+    }
 }
 
 Write-Output "Phase 4B offline package verification: PASS; files=$($allowed.Count); version=$($manifest.packageVersion)"

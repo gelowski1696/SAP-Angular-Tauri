@@ -21,6 +21,9 @@ addon.config.json
 *.key
 *.pem
 
+# Local B1IF exports may contain connection settings and credentials.
+sample B1IF packages/
+
 # Frontend and Tauri build outputs
 node_modules/
 dist/

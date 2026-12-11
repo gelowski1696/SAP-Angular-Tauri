@@ -403,6 +403,43 @@ namespace SapHost.Ipc
                     string itemCode = StrictJson.PayloadString(request.Payload, "itemCode", HostProtocol.MaximumItemCodeScalars * 2);
                     WriteHostResult(stream, request, backend.GetItem(itemCode), ItemResult);
                     return;
+                case "list_items":
+                    StrictJson.RequirePayloadFields(request.Payload,
+                        "query", "filterBy", "sortBy", "descending", "page", "pageSize", "refresh");
+                    WriteHostResult(stream, request, backend.ListItems(
+                        StrictJson.PayloadSearchText(request.Payload, "query"),
+                        StrictJson.PayloadString(request.Payload, "filterBy", 8),
+                        StrictJson.PayloadString(request.Payload, "sortBy", 8),
+                        StrictJson.PayloadBoolean(request.Payload, "descending"),
+                        StrictJson.PayloadInt32(request.Payload, "page"),
+                        StrictJson.PayloadInt32(request.Payload, "pageSize"),
+                        StrictJson.PayloadBoolean(request.Payload, "refresh")), ItemPageResult);
+                    return;
+                case "compile_report_query":
+                    WriteHostResult(stream, request,
+                        backend.CompileReportQuery(ReadReportQueryDefinition(request.Payload)),
+                        value => new Dictionary<string, object>
+                        {
+                            { "sql", value.Sql },
+                            { "resultFields", value.ResultFields.ToArray() }
+                        });
+                    return;
+                case "execute_report_query":
+                    StrictJson.RequirePayloadFields(request.Payload, "plan", "page", "pageSize");
+                    WriteHostResult(stream, request, backend.ExecuteReportQuery(
+                        ReadReportQueryDefinition(StrictJson.PayloadObject(request.Payload["plan"])),
+                        StrictJson.PayloadInt32(request.Payload, "page"),
+                        StrictJson.PayloadInt32(request.Payload, "pageSize")),
+                        value => new Dictionary<string, object>
+                        {
+                            { "fields", value.Fields.ToArray() },
+                            { "rows", value.Rows.ToArray() },
+                            { "total", value.Total },
+                            { "page", value.Page },
+                            { "pageSize", value.PageSize },
+                            { "durationMs", value.DurationMs }
+                        });
+                    return;
                 case "create_item":
                     WriteHostResult(stream, request, backend.CreateItem(ReadItemDraft(request.Payload)), value => value);
                     return;
@@ -466,23 +503,78 @@ namespace SapHost.Ipc
                 StrictJson.PayloadBoolean(payload, "purchaseItem"));
         }
 
+        private static ReportQueryDefinition ReadReportQueryDefinition(IDictionary<string, object> payload)
+        {
+            StrictJson.RequirePayloadFields(payload, "sourceId", "columns", "joins", "filters",
+                "sortBy", "descending", "groupBy", "includeCount", "includeOnHandSum");
+            object[] rawFilters = ReportArray(payload, "filters", 6);
+            var filters = new List<ReportQueryFilter>();
+            foreach (object raw in rawFilters)
+            {
+                IDictionary<string, object> filter = StrictJson.PayloadObject(raw);
+                StrictJson.RequirePayloadFields(filter, "fieldId", "comparison", "value");
+                filters.Add(new ReportQueryFilter(
+                    StrictJson.PayloadString(filter, "fieldId", 32),
+                    StrictJson.PayloadString(filter, "comparison", 8),
+                    StrictJson.PayloadString(filter, "value", 100)));
+            }
+            return new ReportQueryDefinition(
+                StrictJson.PayloadString(payload, "sourceId", 32),
+                ReportStrings(payload, "columns", 8), filters,
+                StrictJson.PayloadString(payload, "sortBy", 32),
+                StrictJson.PayloadBoolean(payload, "descending"),
+                ReportStrings(payload, "groupBy", 3),
+                StrictJson.PayloadBoolean(payload, "includeCount"),
+                StrictJson.PayloadBoolean(payload, "includeOnHandSum"),
+                ReportStrings(payload, "joins", 1));
+        }
+
+        private static object[] ReportArray(IDictionary<string, object> payload, string name, int maximum)
+        {
+            object raw;
+            object[] values = payload.TryGetValue(name, out raw) ? raw as object[] : null;
+            if (values == null || values.Length > maximum)
+                throw new InvalidDataException("PROTOCOL_REPORT_ARRAY_INVALID");
+            return values;
+        }
+
+        private static string[] ReportStrings(IDictionary<string, object> payload, string name, int maximum)
+        {
+            return ReportArray(payload, name, maximum).Select(raw =>
+            {
+                string value = raw as string;
+                if (value == null || value.Length == 0 || value.Length > 32 || value.Any(char.IsControl))
+                    throw new InvalidDataException("PROTOCOL_REPORT_FIELD_INVALID");
+                return value;
+            }).ToArray();
+        }
+
         private static SalesOrderDraft ReadSalesOrderDraft(IDictionary<string, object> payload)
         {
-            StrictJson.RequirePayloadFields(payload, "cardCode", "dueDate", "lines");
+            StrictJson.RequirePayloadFieldsWithOptional(payload,
+                new[] { "cardCode", "dueDate", "lines" },
+                "externalReference", "postingDate", "shippingAddress", "comments");
             object[] rawLines = StrictJson.PayloadArray(payload, "lines", 100);
             var lines = new List<SalesOrderLineDraft>();
             foreach (object value in rawLines)
             {
                 IDictionary<string, object> line = StrictJson.PayloadObject(value);
-                StrictJson.RequirePayloadFields(line, "itemCode", "quantity");
+                StrictJson.RequirePayloadFieldsWithOptional(line,
+                    new[] { "itemCode", "quantity" }, "priceAfterVat", "warehouseCode");
                 lines.Add(new SalesOrderLineDraft(
                     StrictJson.PayloadString(line, "itemCode", HostProtocol.MaximumItemCodeScalars * 2),
-                    StrictJson.PayloadNumber(line, "quantity")));
+                    StrictJson.PayloadNumber(line, "quantity"),
+                    StrictJson.PayloadOptionalNumber(line, "priceAfterVat"),
+                    StrictJson.PayloadOptionalString(line, "warehouseCode", 8)));
             }
             return new SalesOrderDraft(
                 StrictJson.PayloadString(payload, "cardCode", 15),
                 StrictJson.PayloadDate(payload, "dueDate"),
-                lines);
+                lines,
+                StrictJson.PayloadOptionalString(payload, "externalReference", 100),
+                StrictJson.PayloadOptionalDate(payload, "postingDate"),
+                StrictJson.PayloadOptionalString(payload, "shippingAddress", 254),
+                StrictJson.PayloadOptionalString(payload, "comments", 254));
         }
 
         private void WriteHostResult<T>(
@@ -531,6 +623,14 @@ namespace SapHost.Ipc
             { "inventoryUom", item.InventoryUom }
         };
 
+        private static object ItemPageResult(ItemCatalogPage page) => new Dictionary<string, object>
+        {
+            { "items", page.Items.Select(ItemResult).ToArray() },
+            { "total", page.Total },
+            { "page", page.Page },
+            { "pageSize", page.PageSize }
+        };
+
         private static object SalesOrderResult(SalesOrderInfo order) => new Dictionary<string, object>
         {
             { "docEntry", order.DocEntry },
@@ -538,6 +638,7 @@ namespace SapHost.Ipc
             { "cardCode", order.CardCode },
             { "dueDate", order.DueDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) },
             { "status", order.Status },
+            { "externalReference", order.ExternalReference },
             { "lines", order.Lines.Select(line => new Dictionary<string, object>
                 {
                     { "itemCode", line.ItemCode }, { "quantity", line.Quantity }
@@ -560,6 +661,8 @@ namespace SapHost.Ipc
                 case HostErrorCode.CompanyNotAuthorized: return "UNAUTHORIZED_COMPANY";
                 case HostErrorCode.SessionChanged: return "SESSION_INVALIDATED";
                 case HostErrorCode.HostShuttingDown: return "HOST_SHUTTING_DOWN";
+                case HostErrorCode.Timeout: return "TIMEOUT";
+                case HostErrorCode.ResultTooLarge: return "RESULT_TOO_LARGE";
                 default: return "SDK_ERROR";
             }
         }

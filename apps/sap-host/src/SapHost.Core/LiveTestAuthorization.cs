@@ -27,6 +27,16 @@ namespace SapHost.Core
 
         public bool TemporaryMenuApproved { get; }
 
+        public static LiveTestAuthorization ForAssignedPackage(AssignedPackagePolicy policy)
+        {
+            if (policy == null) throw new ArgumentNullException(nameof(policy));
+            return new LiveTestAuthorization(
+                AssignedPackagePolicy.CompanyPlaceholder,
+                AssignedPackagePolicy.ItemPlaceholder,
+                policy.ExpectedBuild,
+                true);
+        }
+
         public static HostResult<LiveTestAuthorization> Parse(IEnumerable<string> lines)
         {
             if (lines == null)

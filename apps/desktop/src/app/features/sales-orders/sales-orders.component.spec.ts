@@ -160,6 +160,36 @@ describe('SalesOrdersComponent', () => {
     expect(component.order()?.docEntry).toBe(24);
   });
 
+  it('sends reviewed POS fields once and blocks a blind retry after an uncertain result', async () => {
+    component.importJson.setValue(
+      JSON.stringify({
+        OrderNo: 42,
+        StoreCode: 'WH01',
+        SrcType: 'C001',
+        TranDate: '2027-01-15',
+        PostDate: '2027-01-14',
+        Items: [{ ItemCode: 'ITEM-1', ItemQty: 2, ItemAmt: 12.5 }],
+      }),
+    );
+    component.loadPosOrder();
+    expect(component.importDraft()?.externalReference).toBe('WH01-42');
+    createSalesOrder.mockRejectedValueOnce({
+      code: 'REQUEST_TIMEOUT',
+      message: 'Uncertain result',
+    });
+    await component.saveNew();
+    await component.saveNew();
+    expect(createSalesOrder).toHaveBeenCalledOnce();
+    expect(component.importAttempted()).toBe(true);
+    expect(createSalesOrder).toHaveBeenCalledWith(
+      expect.objectContaining({
+        externalReference: 'WH01-42',
+        postingDate: '2027-01-14',
+        lines: [{ itemCode: 'ITEM-1', quantity: 2, priceAfterVat: 12.5, warehouseCode: 'WH01' }],
+      }),
+    );
+  });
+
   it('updates due date and requires a second action before cancellation', async () => {
     component.docEntry.setValue(24);
     await component.lookup();

@@ -1,29 +1,19 @@
 # SAP Business One Companion
 
-Windows desktop add-on built with Angular, PrimeNG, Tauri 2, Rust, and a C# SAP Business One SDK host. The host attaches to the running SAP client through UI API, borrows its DI API company, and serves the companion through an authenticated local Windows Named Pipe. The installed add-on starts from SAP Business One and opens the companion from a temporary menu.
+A Windows desktop add-on built with Angular, PrimeNG, Tauri 2, Rust, and a C# SAP Business One SDK host. SAP starts the host; its temporary **Angular Tauri POC > Open Companion** menu opens the desktop window. Angular calls Rust, Rust uses an authenticated local Windows Named Pipe, and the host runs SAP UI API and DI API calls on one STA thread.
 
-## Current scope
+The companion can find items and sales orders. When the package is assigned to a company, it can create sales orders, change their due dates, and cancel open orders under the logged-in SAP user's permissions. Item-master writes are disabled. Sales-order deletion means SAP DI API `Documents.Cancel()`, since [`Documents.Remove()` is not supported for sales orders](https://help.sap.com/doc/089315d8d0f8475a9fc84fb919b501a3/10.0/en-US/SDKHelp/SAPbobsCOM~Documents~Remove.html).
 
-The desktop has item and sales-order screens. Item lookup accepts any item code when an expanded packaged profile is provisioned. Item-master create, update, and removal remain disabled in the live host. The sales-order screen supports create, read, due-date update, and cancellation through DI API. The earlier single-order test profile permits one order per host session with an approved customer, item, and quantity; only that order can be updated or cancelled. A separate read-only profile permits item and sales-order lookup. The runtime-company profile binds to the company reported by the running SAP UI API client and checks a protected allowlist. Its optional create scope permits new sales orders for eligible customers and sales items in that company while keeping updates and cancellations disabled. The runtime-company profile omits `SboGuiApi.AddonIdentifier`. Offline fake-host tests exercise the broader CRUD paths without SAP COM. An offline build does not change an installed add-on.
+The header's Theme menu offers Violet, Ocean, and Graphite palettes for the full interface, plus System, Light, and Dark display modes. Choices are stored in the current user's WebView profile; System follows Windows appearance changes. They do not change SAP Business One settings.
 
-[SAP does not support `Documents.Remove()` for sales orders](https://help.sap.com/doc/089315d8d0f8475a9fc84fb919b501a3/10.0/en-US/SDKHelp/SAPbobsCOM~Documents~Remove.html). The sales-order delete action uses `Documents.Cancel()` and remains subject to SAP document rules. The sales-order form is intentionally small: customer code, due date, item codes, and quantities. It does not cover pricing, tax, warehouse, payment, or the full SAP sales-order model. Do not use it for production transactions without completing field design, write authorization, and SAP validation.
+The manual order form covers customer, due date, item codes, and quantities. The [POS JSON import](docs/pos-order-import.md) maps the supplied B1IF sample's external reference, dates, address, comments, warehouse, and price after VAT into a DI API sales order after operator review. It does not implement database-wide duplicate detection, payment, or the full SAP document model. Validate those requirements before production use. The repository contains no SAP SDK DLLs, SAP startup values, credentials, or database data. It does not use Service Layer. Business transactions use DI objects; controlled read-only SQL is authorized only for Report Creator. The SQL executor is in the development build and has not been tested against live SAP.
 
-The repository contains no SAP SDK binaries, SAP startup values, or credentials. Developers need their own licensed SAP Business One client and SDK installation for live development.
+## Requirements
 
-### Sales-order permissions
-
-Version `0.2.0.6` adds an optional create-only runtime profile. It reports separate create and modify permissions; **New order** is enabled only when the create scope is provisioned. The host checks the bound company, customer type, and item sales eligibility before calling DI API. Update and cancellation remain denied in that profile. A read-only profile reports `salesOrderAuthorized=false`, which disables **New order** and causes the host to reject write requests. A UI change alone cannot grant write access.
-
-For an example of extending this architecture with purchase-order create, due-date update, and cancellation, see [Adding purchase orders](docs/adding-purchase-orders.md). The example is implementation guidance; purchase-order operations are not enabled in this release.
-
-## Prerequisites
-
-Use a Windows x64 development machine. Install:
-
-- SAP Business One client and a matching, licensed SAP Business One SDK with UI API, DI API, and the ExtensionPackage tool. Check installed components and compatibility with your SAP administrator; this repository does not claim support for an untested SDK build.
-- Visual Studio 2022 or Build Tools with MSBuild, .NET Framework 4.8 targeting pack, C++ build tools, and Windows SDK.
-- .NET SDK, Node.js satisfying `apps/desktop/package.json` (`^22.12.0` at this revision), npm, Rust MSVC toolchain, and WebView2 Runtime.
-- PowerShell 5.1 or later for the repository scripts.
+- Windows x64 with SAP Business One client and compatible, licensed UI API and DI API components. The build PC also needs the matching SDK and SAP ExtensionPackage tool. Confirm compatibility with your SAP administrator; the repository does not assert support for untested SDK builds.
+- Visual Studio 2022 Build Tools or Visual Studio with MSBuild, .NET Framework 4.8 targeting pack, C++ build tools, and Windows SDK.
+- .NET SDK, Node.js matching `apps/desktop/package.json`, npm, Rust MSVC toolchain, and WebView2 Runtime.
+- PowerShell 5.1 or later.
 
 Check the machine before building:
 
@@ -31,58 +21,28 @@ Check the machine before building:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-prerequisites.ps1 -Mode All
 ```
 
-Review any `BLOCKED` checks. A missing SDK prevents the live host build; it does not justify copying SAP DLLs into Git.
-
-## Local setup
+## Set up a development checkout
 
 ```powershell
 git clone https://github.com/gelowski1696/SAP-Angular-Tauri.git
 cd SAP-Angular-Tauri
 Copy-Item .\addon.config.example.json .\addon.config.json
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\set-local-env.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\set-local-env.ps1 -InitializeEmpty
 ```
 
-The last command prompts for the SAP Implementation Add-On Identifier and SDK development connection value without echoing them. It writes an ignored `.env` with a current-user-only Windows ACL. Use `-InitializeEmpty` if you do not yet have those values. `.env.example` documents the two key names. The identifier is optional only for the runtime-company packaged profile described below; development and older packaged profiles still require it. The SDK development connection value is supplied by SAP for a session; do not assume it is reusable. `.env` is **not** copied into an ARD or ZIP and is not required to start an already provisioned add-on.
+Edit the ignored `addon.config.json` for your add-on. Set its Extension Manager name, four-part version, provider, namespace, contact, and **verified** SAP build. Keep the namespace stable across upgrades. The generator currently writes an MSSQL ARD; other database types have not been tested. Company databases and item codes belong in the protected runtime profile, not in add-on metadata.
 
-For an explicitly authorized local read-only development session, build the Release host and companion, then prepare local authorization files using explicit company and item arguments. This records approval for that company, item, temporary SAP menu, and authenticated local IPC without attaching to SAP. The launcher reads `.env` only when `-UseEnv` is supplied. A packaged profile for the same Windows user takes precedence and blocks this development path; use a separate development Windows account or the packaged flow instead of modifying an installed profile.
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\prepare-local-live.ps1 -ApproveLiveScope -ExpectedCompanyDatabase '<test database>' -SmokeItemCode '<test item>'
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-phase-04a-live.ps1 -ValidateOnly -ExpectedCompanyDatabase '<test database>' -SmokeItemCode '<test item>'
-# Only when a live SAP session is separately authorized and the connection value is current:
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-phase-04a-live.ps1 -UseEnv -ExpectedCompanyDatabase '<test database>' -SmokeItemCode '<test item>'
-```
-
-To refresh existing local authorization after changing a binary or scope, stop the host and add `-ReplaceExistingAuthorization` to the preparation command. The preparation script refuses to run while a host is active. The launcher still verifies the active SAP company and SDK build before serving the companion.
-
-Keep `.env`, local authorization files, build output, SDK DLLs, package ZIPs, and protected profiles out of commits. Never paste the identifier or connection value into issues, logs, screenshots, or chat.
-
-### Add-on name and version
-
-Edit the ignored `addon.config.json` before packaging. Its fields set the Extension Manager display name, four-part ARD version, provider, provider namespace, contact, and tested SAP build. Company databases and smoke items are supplied to local development commands or protected profile provisioning, not stored in add-on metadata. Replace all placeholders with your own verified values. Keep the provider namespace stable for upgrades; use a different namespace for an unrelated add-on. The contact may be a domain or HTTP(S) URL. `sapBuild` is the build shown by the connected SAP client, not a guessed SDK version. The package generator currently targets an MSSQL-based SAP B1 client; other database types are untested.
-
-```json
-{
-  "name": "My SAP Add-on",
-  "version": "1.0.0.0",
-  "provider": "Example Company",
-  "namespace": "ExampleCompany.MySapAddon",
-  "contact": "https://example.com/support",
-  "sapBuild": "10.00.000"
-}
-```
-
-The first three version components must match the desktop's npm, Tauri, and Cargo package versions. The fourth is the SAP ARD revision. For example, `1.0.0.2` packages desktop version `1.0.0` as ARD revision `2`. For a desktop release change, run `npm version 1.0.0 --no-git-tag-version` in `apps/desktop`, set `version = "1.0.0"` in `apps/desktop/src-tauri/Cargo.toml`, set `"version": "1.0.0"` in `apps/desktop/src-tauri/tauri.conf.json`, run `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml` to update `Cargo.lock`, and then set `addon.config.json` to `1.0.0.0`. For an ARD-only revision, change only the fourth component. Verify before packaging:
+The first three version components must match the npm, Tauri, and Cargo desktop versions. The fourth is the ARD revision. For a desktop version change, update `apps/desktop/package.json` and its lockfile, `apps/desktop/src-tauri/tauri.conf.json`, and `apps/desktop/src-tauri/Cargo.toml` and its lockfile. For a packaging-only revision, change the fourth component. Check the result with:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\check-addon-version.ps1
 ```
 
-The Angular brand, SAP menu caption, Tauri window title, and Tauri application identifier are separate source values. Changing the ARD name alone does not rename those surfaces. Set a unique Tauri identifier before distributing your own build; `com.example.sapb1companion` is an example. Search for the old text in `apps/desktop/src/app`, `apps/desktop/src-tauri/tauri.conf.json`, and `apps/sap-host/src/SapHost.Core/MenuManagement.cs` when rebranding the whole application. `addon.config.json` is local and ignored, so each developer must create it.
+The Angular brand, SAP menu caption, window title, and Tauri application identifier are separate source values. Change those too when renaming the application. Give a redistributed build its own Tauri identifier.
 
-## Build and test
+The ignored `.env` is for **local SDK development**, not an installed add-on. `set-local-env.ps1` creates it with a current-user-only ACL. To fill it, run that script without `-InitializeEmpty`; it prompts for `SAP_B1_ADDON_IDENTIFIER` and `SAP_B1_SDK_DEV_CONNECTION` with masked input. The development connection value is session-specific. The SAP-assigned package below leaves `SboGuiApi.AddonIdentifier` unset and does not use either `.env` value. Never put `.env` in a ZIP or commit it.
 
-Run checks without a live SAP session:
+## Build and test without SAP attachment
 
 ```powershell
 cd .\apps\desktop
@@ -99,55 +59,66 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-sap-host.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-crud-ipc.ps1 -SkipBuild
 ```
 
-The host build can use `-SapBusinessOneSdkPath` if registry discovery fails; pass the verified local `SAPBusinessOneSDK.dll` path. `test-crud-ipc.ps1` starts a fake C# host under an isolated temporary `LOCALAPPDATA`, exercises Rust/C# IPC in another process, then removes its bootstrap. It does not activate SAP COM or write business data. A normal Angular development server does not provide a live SAP connection.
+The host build accepts `-SapBusinessOneSdkPath` if registry discovery fails; use only a verified local DLL path. `test-crud-ipc.ps1` runs cross-process tests against a fake C# host. These checks do not attach to SAP or write business data. `ng serve` alone cannot connect to the live host.
 
-To check whether the current SAP client accepts a UI API attachment without `SboGuiApi.AddonIdentifier`, run the following optional diagnostic in the same interactive Windows session. It requires the current SDK development connection value in the protected local `.env` and an explicit expected company argument. It connects to UI API, verifies the company, and releases its COM objects. It does not attach DI API, register a menu, or change business data. A pass applies only to the tested SAP client and licensing environment; it does not prove that the packaged add-on works without an identifier.
+## Items
 
-```powershell
-powershell -NoProfile -STA -ExecutionPolicy Bypass -File .\scripts\test-ui-without-identifier.ps1 -ExpectedCompanyDatabase '<test database>'
-```
+The Items screen lists the connected company's item master data in a compact table. Search matches item code or name; the filter can restrict matching to either field. Sort by name or code and page through 15 or 30 rows. Select a name for item details. **Refresh** rebuilds the catalog after changes made in SAP.
 
-## Build ARD and ZIP offline
+The host uses DI API `SBObob.GetItemList()` for the code and name catalog, then retrieves full details only for visible rows. The table shows code, name, group, inventory UoM, usage flags, and active status. Stock and price are omitted because they need a warehouse and price list context. The first catalog request may take longer while the host builds its snapshot; the client uses a bounded 20-second deadline. Catalog browsing has passed offline and cross-process tests but has not yet been verified against the installed SAP client.
 
-The first command builds the host and desktop, then creates a verified stage. Copy the `stage=...` path from its output into the second command. The second command runs the installed, signed SAP ExtensionPackage tool and produces a root ARD plus seven allowlisted x64 payload files in a ZIP. If the tool is elsewhere, pass its verified path with `-ExtensionPackagePath`.
+## Reports in the development build
+
+The Reports screen builds **item data reports** from fields already returned by the authenticated DI API item catalog. Select and reorder columns, filter by code or name, sort, preview pages, and save definitions for the current Windows user and active SAP company. The library stores report settings only; it does not store SAP rows. The CSV export code caps output at 300 matching rows and escapes values that could become spreadsheet formulas; its native download behavior still needs a packaged-client test. Close the companion before upgrading it so Windows can replace its executable.
+
+The development build also has a [visual SQL query builder](docs/report-creator-query-builder.md) for approved Item Master fields and the Item Groups join. It saves structured definitions and uses the authenticated C# host to compile and execute a bounded read-only query through DI API. Packaged deployment requires the assigned company to have `B1AT_REPORTS=READ_ONLY` in addition to its existing scope. The operator accepted a five-second soft timeout: the companion stops waiting, but a SAP call already running can continue. Generated SQL syntax and results **have not been tested live**. Business Partner reports, printable Sales Order layouts, and PDF output remain under development. Raw SQL entry and SQL writes are outside scope. Existing Crystal/PLD reports are unaffected.
+
+Before packaging a revision, set a new four-part add-on version in the ignored `addon.config.json`; do not reuse a version already installed in SAP. Run the offline build and package checks, then validate read-only reporting in an authorized SAP test company before wider assignment.
+
+## Build an ARD and ZIP
+
+From the repository root, build and verify a stage, then pass its printed path to ExtensionPackage:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-phase-04b.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-phase-04b-extension.ps1 -StageDirectory '<stage path>'
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\package-phase-04b-extension.ps1 -StageDirectory '<printed stage path>'
 ```
 
-The output directory and ZIP SHA-256 are printed. Packaging is offline: it does not import, assign, start, or attach to SAP. Before import, verify the generated ARD name/version/provider, ZIP hash, SDK compatibility, and your organization's extension security settings. The protected profile controls company and operation scope; changing `addon.config.json` does not change a provisioned profile or installed add-on.
+The second command prints the importable ZIP and its SHA-256. It uses the locally installed, signature-checked SAP ExtensionPackage tool. If discovery fails, pass its verified executable path with `-ExtensionPackagePath`. Review the generated ARD name, version, provider, SAP build, ZIP hash, and your extension security settings before import. Building a ZIP does not install an add-on or grant live SAP access.
 
-### Import and first start
+## Import and start
 
-Import and company assignment are administrator actions performed in SAP Business One Extension Manager. Use the generated ZIP, not the stage directory. After importing and assigning the extension, stop any existing host before provisioning a new profile. Run the following with the printed ZIP path and SHA-256, then enter the SAP Implementation Add-On Identifier at the masked prompt. The default profile is bound to the current Windows user and ZIP hashes; it remains single-item and read-only.
+1. Stop an older version of the add-on and close its companion.
+2. In SAP Business One Extension Manager, import the generated **ZIP** and assign it only to companies approved for sales-order writes and read-only Item Master report queries. The ARD supplies `B1AT_SCOPE=SALES_ORDER_WRITE` and `B1AT_REPORTS=READ_ONLY`.
+3. Start the add-on in SAP Add-On Manager. Open the companion from **Angular Tauri POC > Open Companion** in the left Main Menu.
+
+The SAP-assigned package is designed for import-and-start deployment. It does **not** require `.env`, a SAP add-on identifier, or `provision-phase-04b-profile.ps1` on each Windows PC. Before borrowing DI API or opening IPC, the host checks its SAP-installed location, file ACLs and packaged SHA-256 values, then attaches to UI API and reads the company-specific assignment property. Only the company reported by that UI API session enters the runtime allowlist. If the required sales-order property is absent or changed, startup stops. A company change ends the session.
+
+The assigned scope allows item and sales-order reads, creation for eligible customers and sales items, and due-date updates and cancellation for open sales orders. SAP user permissions and document rules still apply. The UI requires a second click before cancellation. Item-master writes remain disabled. Assignment to a company therefore grants potentially consequential sales-order actions to users who have the corresponding SAP permissions; review company assignments before enabling this version.
+
+The package leaves `SboGuiApi.AddonIdentifier` unset. That attachment mode has been observed in one test environment, but cross-PC compatibility and retrieval of the report assignment property still require live validation. If startup fails, inspect the current user's `%LOCALAPPDATA%\SapB1AngularTauri\logs\host-*.log` for a diagnostic code. Do not share SAP startup arguments or secrets.
+
+Older packages remain on the protected per-user profile path. The automatic package policy takes precedence when this version is installed; an older `profile.dpapi` can remain for rollback. Do not run the legacy provisioning script against an SAP-assigned automatic package ZIP.
+
+An ambiguous create, update, or cancel timeout can occur after SAP commits the change. Check the native SAP document before retrying. Cancellation may be irreversible. No automated test in this repository performs a live SAP write.
+
+## Local SDK development
+
+The development launcher uses explicit company and smoke-item arguments and reads `.env` only with `-UseEnv`. It requires separate authorization for the live session. A packaged profile for the same Windows user takes precedence over development authorization.
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\provision-phase-04b-profile.ps1 -PackageZip '<generated ZIP>' -ExpectedZipSha256 '<printed SHA-256>' -ApproveLiveScope -ExpectedCompanyDatabase '<test database>' -SmokeItemCode '<test item>'
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\prepare-local-live.ps1 -ApproveLiveScope -ExpectedCompanyDatabase '<test database>' -SmokeItemCode '<test item>'
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-phase-04a-live.ps1 -ValidateOnly -ExpectedCompanyDatabase '<test database>' -SmokeItemCode '<test item>'
+# Run only for an authorized SAP session with a current SDK connection value:
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-phase-04a-live.ps1 -UseEnv -ExpectedCompanyDatabase '<test database>' -SmokeItemCode '<test item>'
 ```
 
-If `.env` was created with `scripts/set-local-env.ps1`, add `-UseEnv` to read the identifier from that current-user-only file without a prompt. The SDK development connection value is not used for packaged profile provisioning. If a profile already exists and the registered host is stopped, add `-ReplaceExistingProfile`. Provision again only when the packaged host or companion hash changes, the approved scope changes, or a different Windows operator will run the add-on. It is not needed at every start. Start the assigned add-on in SAP Add-On Manager, then use **SAP B1 Companion → Open Companion** in the left Main Menu. Import, assignment, profile provisioning, and startup are separate steps; the build scripts do none of them.
+Stop the host before refreshing local authorization, then add `-ReplaceExistingAuthorization` to `prepare-local-live.ps1`. The launcher checks the active company and SDK build before serving requests. For the optional UI API identifier omission diagnostic, see `scripts/test-ui-without-identifier.ps1`; a pass on one client does not establish general compatibility.
 
-For an explicitly approved one-order test, add `-ApproveExpandedReadScope -ApproveSingleSalesOrderTest -SalesOrderCustomerCode '<approved customer>' -SalesOrderItemCode '<sales-eligible item>'` to the provisioning command. The host verifies the sales item at startup and refuses to run if it is not active and sales-eligible. The profile permits lookup of any item code in the approved company and one sales order with the configured customer and item, quantity 1. A creation attempt consumes the one-order allowance for that host session. Only the created DocEntry may be retrieved, updated, or cancelled. Item-master writes remain disabled. Verify the customer and item in SAP before attempting the write. SAP may reject creation or cancellation under its business rules; check the returned diagnostic code.
+## Security and contributions
 
-For company-wide **read-only** lookup of items and sales orders, instead add `-ApproveExpandedReadScope -ApproveAllSalesOrderReads`. Do not add `-ApproveSingleSalesOrderTest` or customer/item write parameters. This profile allows lookup by DocEntry across host restarts while keeping item and order create, update, and cancel disabled.
+The Named Pipe protocol validates Windows user and logon identity, host instance and per-launch proof, protocol version, request size, session generation, and replay state. The host checks the active company and approved operation scope, and serializes SAP COM calls. It does not expose remote IPC. Read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting changes. Keep SDK DLLs, `.env`, protected profiles, local authorization, build artifacts, logs, and SAP data out of Git.
 
-### Runtime company and omitted UI identifier
+The code is licensed under [MIT](LICENSE). SAP software remains subject to SAP's own licenses. See [Deployment security](docs/deployment-security.md) for the automatic package trust checks and remaining risks. For an example of adding another document type, see [Adding purchase orders](docs/adding-purchase-orders.md); purchase-order operations are not implemented here.
 
-The same ARD and ZIP can be assigned to different companies without rebuilding it. For each Windows operator, provision a protected profile listing the permitted SAP company databases. The host reads the active database from the attached UI API session, checks it against that list, borrows the DI API company, verifies that both APIs report the same database, and binds IPC to it. A company change ends the session. The profile also leaves `SboGuiApi.AddonIdentifier` unset. This is an opt-in compatibility path; confirm it with the installed SAP client and licensing configuration before deployment. The SDK development connection value is not used when SAP starts the packaged add-on.
-
-After stopping the existing host, run this command with the verified ZIP and SHA-256. Replace the database list with the exact databases authorized for that operator; it can contain up to 16 names. The first is recorded as the profile's primary company. No add-on identifier prompt appears. The example below authorizes only the test company and no SAP writes:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\provision-phase-04b-profile.ps1 -PackageZip '<generated ZIP>' -ExpectedZipSha256 '<printed SHA-256>' -ApproveLiveScope -ApproveExpandedReadScope -ApproveAllSalesOrderReads -ApproveRuntimeCompanyScope -AllowedCompanyDatabases 'SBOTEST_ANSI' -OmitUiIdentifier -ReplaceExistingProfile
-```
-
-The ZIP and profile are separate. Import and assign the ZIP through Extension Manager, provision the profile for the Windows user who will run SAP, then start the add-on. This mode permits read-only item and sales-order lookup in the selected allowed company. Sales-order and item-master writes are disabled. The earlier fixed-company profiles retain their identifier requirement and behavior. A profile for another company requires its own explicit allowlist and SAP authorization; do not use a wildcard.
-
-To enable **New order** for any eligible customer and sales item in the allowed company, add `-ApproveAllSalesOrderCreates` to that runtime-company provisioning command. This is a distinct create-only profile: it does not allow sales-order update or cancellation, and item-master writes remain disabled. Stop the existing host before replacing the profile. The host checks customer and item eligibility through DI API before each create. After an ambiguous timeout, inspect SAP for the order before retrying; a response failure can occur after SAP commits a document.
-
-## Architecture and safety
-
-Angular calls Tauri commands; Rust authenticates to the local C# host; the host serializes SAP COM work on one STA thread. The current protocol limits request size, validates host and Windows logon identity, rejects stale sessions and replayed requests, and checks the company and profile scope. The default packaged profile remains read-only. It has no remote IPC or Service Layer dependency. Do not use direct SQL for business data.
-
-This project is licensed under [MIT](LICENSE). SAP SDK and client components remain subject to SAP's own licenses and must be installed separately.
+The [Report Creator implementation plan](docs/report-creator-plan.md) tracks the remaining data-source, print, and live validation gates.

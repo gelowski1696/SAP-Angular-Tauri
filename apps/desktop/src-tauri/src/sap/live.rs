@@ -5,8 +5,10 @@ use serde_json::json;
 
 use crate::{
     domain::{
-        APP_VERSION, COMMAND_NAMES, CompanyInfo, ConnectionStatus, ConnectionTestResult,
-        DiagnosticEntry, Diagnostics, Item, ItemDraft, SalesOrder, SalesOrderDraft,
+        APP_VERSION, COMMAND_NAMES, CompanyInfo, CompiledReportQuery, ConnectionStatus,
+        ConnectionTestResult, DiagnosticEntry, Diagnostics, Item, ItemCatalogPage,
+        ItemCatalogRequest, ItemDraft, ReportQueryPage, ReportQueryPlan, SalesOrder,
+        SalesOrderDraft,
     },
     errors::AppError,
     ipc::client::AuthenticatedIpcClient,
@@ -68,6 +70,7 @@ impl SapGateway for LiveSapGateway {
                     host_connected: status.host_connected,
                     authenticated: status.authenticated,
                     crud_authorized: status.crud_authorized,
+                    report_read_authorized: status.report_read_authorized,
                     sales_order_authorized: status.sales_order_authorized,
                     sales_order_modify_authorized: status.sales_order_modify_authorized,
                     sales_order_read_authorized: status.sales_order_read_authorized,
@@ -98,6 +101,7 @@ impl SapGateway for LiveSapGateway {
                 host_connected: false,
                 authenticated: false,
                 crud_authorized: false,
+                report_read_authorized: false,
                 sales_order_authorized: false,
                 sales_order_modify_authorized: false,
                 sales_order_read_authorized: false,
@@ -158,6 +162,99 @@ impl SapGateway for LiveSapGateway {
             active: item.active,
             inventory_uom: item.inventory_uom,
         })
+    }
+
+    fn list_items(&self, request: ItemCatalogRequest) -> Result<ItemCatalogPage, AppError> {
+        let expected_page = request.page;
+        let expected_size = request.page_size;
+        let result: ItemCatalogPage =
+            serde_json::from_value(self.client.request("list_items", json!(request))?)
+                .map_err(|_| AppError::protocol_error())?;
+        if result.page != expected_page
+            || result.page_size != expected_size
+            || result.total < 0
+            || result.items.len() > expected_size as usize
+            || result.items.iter().any(|item| item.item_code.is_empty())
+        {
+            return Err(AppError::protocol_error());
+        }
+        self.record_success(None);
+        Ok(result)
+    }
+
+    fn compile_report_query(&self, plan: ReportQueryPlan) -> Result<CompiledReportQuery, AppError> {
+        let result: CompiledReportQuery =
+            serde_json::from_value(self.client.request("compile_report_query", json!(plan))?)
+                .map_err(|_| AppError::protocol_error())?;
+        if result.sql.len() > 8_192
+            || !result.sql.starts_with("SELECT TOP 501 ")
+            || result.result_fields
+                != plan
+                    .columns
+                    .iter()
+                    .cloned()
+                    .chain(if plan.include_count {
+                        Some("rowCount".to_string())
+                    } else {
+                        None
+                    })
+                    .chain(if plan.include_on_hand_sum {
+                        Some("onHandTotal".to_string())
+                    } else {
+                        None
+                    })
+                    .collect::<Vec<_>>()
+        {
+            return Err(AppError::protocol_error());
+        }
+        self.record_success(None);
+        Ok(result)
+    }
+
+    fn execute_report_query(
+        &self,
+        plan: ReportQueryPlan,
+        page: i32,
+        page_size: i32,
+    ) -> Result<ReportQueryPage, AppError> {
+        let expected_fields = plan
+            .columns
+            .iter()
+            .cloned()
+            .chain(if plan.include_count {
+                Some("rowCount".to_string())
+            } else {
+                None
+            })
+            .chain(if plan.include_on_hand_sum {
+                Some("onHandTotal".to_string())
+            } else {
+                None
+            })
+            .collect::<Vec<_>>();
+        let result: ReportQueryPage = serde_json::from_value(self.client.request(
+            "execute_report_query",
+            json!({ "plan": plan, "page": page, "pageSize": page_size }),
+        )?)
+        .map_err(|_| AppError::protocol_error())?;
+        if result.fields != expected_fields
+            || result.page != page
+            || result.page_size != page_size
+            || result.total < 0
+            || result.total > 500
+            || result.rows.len() > page_size as usize
+            || result.duration_ms > 5000
+            || result.rows.iter().any(|row| {
+                row.len() != expected_fields.len()
+                    || row.iter().flatten().any(|cell| {
+                        cell.chars().count() > 512 || cell.chars().any(char::is_control)
+                    })
+            })
+        {
+            return Err(AppError::protocol_error());
+        }
+        self.record_success(None);
+        Ok(result)
     }
 
     fn create_item(&self, draft: ItemDraft) -> Result<String, AppError> {
@@ -288,6 +385,8 @@ struct LiveConnectionStatus {
     #[serde(default)]
     crud_authorized: bool,
     #[serde(default)]
+    report_read_authorized: bool,
+    #[serde(default)]
     sales_order_authorized: bool,
     #[serde(default)]
     sales_order_modify_authorized: bool,
@@ -414,6 +513,37 @@ mod tests {
             .expect("fake item over named pipe");
         assert_eq!(item.item_code, "ITEM-001");
         assert!(item.item_name.contains("FAKE"));
+        let report_plan = crate::domain::ReportQueryPlan {
+            source_id: "items".into(),
+            columns: vec!["itemCode".into(), "groupName".into()],
+            joins: vec!["itemGroup".into()],
+            filters: vec![crate::domain::ReportQueryFilter {
+                field_id: "itemCode".into(),
+                comparison: "eq".into(),
+                value: "ITEM-001".into(),
+            }],
+            sort_by: "itemCode".into(),
+            descending: false,
+            group_by: vec![],
+            include_count: false,
+            include_on_hand_sum: false,
+        };
+        let compiled = gateway
+            .compile_report_query(report_plan.clone())
+            .expect("compile approved report over authenticated pipe");
+        assert!(compiled.sql.starts_with("SELECT TOP 501 "));
+        assert!(compiled.sql.contains("LEFT JOIN [OITB]"));
+        let page = gateway
+            .execute_report_query(report_plan.clone(), 1, 15)
+            .expect("execute bounded fake report over authenticated pipe");
+        assert_eq!(page.fields, report_plan.columns);
+        assert_eq!(page.total, 1);
+        assert_eq!(page.rows[0][0].as_deref(), Some("FAKE"));
+        let mut rejected_plan = report_plan;
+        rejected_plan
+            .columns
+            .push("ItemCode; DELETE FROM OITM".into());
+        assert!(gateway.compile_report_query(rejected_plan).is_err());
         let created_code = gateway
             .create_item(crate::domain::ItemDraft {
                 item_code: "TEST-NEW".into(),
@@ -430,6 +560,19 @@ mod tests {
             gateway.item_by_code("TEST-NEW").unwrap().item_name,
             "Test item"
         );
+        let catalog = gateway
+            .list_items(crate::domain::ItemCatalogRequest {
+                query: "TEST".into(),
+                filter_by: "all".into(),
+                sort_by: "code".into(),
+                descending: false,
+                page: 1,
+                page_size: 15,
+                refresh: false,
+            })
+            .expect("list fake items over named pipe");
+        assert_eq!(catalog.total, 1);
+        assert_eq!(catalog.items[0].item_code, "TEST-NEW");
         gateway
             .update_item(crate::domain::ItemDraft {
                 item_code: "TEST-NEW".into(),
@@ -456,7 +599,13 @@ mod tests {
                 lines: vec![crate::domain::SalesOrderLineDraft {
                     item_code: "TEST-001".into(),
                     quantity: 2.0,
+                    price_after_vat: None,
+                    warehouse_code: None,
                 }],
+                external_reference: None,
+                posting_date: None,
+                shipping_address: None,
+                comments: None,
             })
             .expect("create fake order over named pipe");
         assert_eq!(gateway.sales_order(entry).unwrap().card_code, "C001");

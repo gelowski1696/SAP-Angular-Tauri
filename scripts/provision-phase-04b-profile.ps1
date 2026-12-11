@@ -9,6 +9,7 @@ param(
     [switch] $ApproveSingleSalesOrderTest,
     [switch] $ApproveAllSalesOrderReads,
     [switch] $ApproveAllSalesOrderCreates,
+    [switch] $ApproveAllSalesOrderModifications,
     [switch] $ApproveRuntimeCompanyScope,
     [string[]] $AllowedCompanyDatabases = @(),
     [string] $ExpectedCompanyDatabase = '',
@@ -30,6 +31,7 @@ if (-not $ValidateOnly -and -not $ApproveLiveScope) {
 }
 $scopeSpecified = $ApproveExpandedReadScope -or $ApproveSingleSalesOrderTest -or
     $ApproveAllSalesOrderReads -or $ApproveAllSalesOrderCreates -or
+    $ApproveAllSalesOrderModifications -or
     $ApproveRuntimeCompanyScope -or $OmitUiIdentifier -or
     $AllowedCompanyDatabases.Count -gt 0 -or $ExpectedCompanyDatabase -or $SmokeItemCode -or
     $SalesOrderCustomerCode -or $SalesOrderItemCode
@@ -44,6 +46,9 @@ if (-not $ValidateOnly -or $scopeSpecified) {
     if ($ApproveAllSalesOrderCreates -and (-not $ApproveRuntimeCompanyScope -or
         -not $ApproveAllSalesOrderReads -or $ApproveSingleSalesOrderTest)) {
         throw 'All-customer sales-order creation requires the runtime-company read scope.'
+    }
+    if ($ApproveAllSalesOrderModifications -and -not $ApproveAllSalesOrderCreates) {
+        throw 'Sales-order update and cancellation require the runtime-company create scope.'
     }
     if ($ApproveRuntimeCompanyScope -and (-not $ApproveAllSalesOrderReads -or
         $ApproveSingleSalesOrderTest)) {
@@ -106,13 +111,17 @@ try {
         'X64Client/companion/sap-b1-companion.exe'
     )
     $entries = @($archive.Entries | Where-Object { $_.Name -ne '' })
+    $automaticPackage = @($entries | Where-Object {
+        $_.FullName -ceq 'X64Client/SapHost.AssignedPackage.policy'
+    }).Count -eq 1
+    if ($automaticPackage) { $expectedPayload += 'X64Client/SapHost.AssignedPackage.policy' }
     $ardEntries = @($entries | Where-Object { $_.FullName -match '^[^/]+\.ard$' })
     if ($ardEntries.Count -ne 1 -or
         $entries.Count -ne $expectedPayload.Count + 1 -or
         @($entries | Where-Object {
             $expectedPayload -cnotcontains $_.FullName -and $ardEntries[0].FullName -cne $_.FullName
         }).Count -ne 0) {
-        throw 'The ZIP does not have the expected ARD and seven-file allowlist.'
+        throw 'The ZIP does not have the expected ARD and payload allowlist.'
     }
     $reader = [IO.StreamReader]::new($ardEntries[0].Open())
     try { $ard = [xml]$reader.ReadToEnd() }
@@ -129,6 +138,12 @@ try {
         $root.Addons.Addon.x64.AddonExe -cne 'SapHost.App.exe' -or
         $root.Addons.Addon.x64.ExeDir -cne 'X64Client') {
         throw 'The ZIP ARD metadata does not match the approved import candidate.'
+    }
+    if ($automaticPackage -and
+        (@($root.Configuration.Assignment.Properties.Property | Where-Object {
+            $_.Name -ceq 'B1AT_SCOPE' -and $_.Value -ceq 'SALES_ORDER_WRITE'
+        }).Count -ne 1)) {
+        throw 'The ZIP lacks its SAP assignment scope property.'
     }
     if ($root.SelectNodes('Validity/SBOCompatibility/Version').Count -ne 0) {
         throw 'The ZIP ARD declares an unverified SAP compatibility range.'
@@ -162,6 +177,9 @@ if ($ValidateOnly) {
     Write-Output 'Packaged profile preflight: PASS; ZIP and approved ARD metadata verified.'
     Write-Output 'Profile provisioning and SAP attachment: NOT RUN'
     exit 0
+}
+if ($automaticPackage) {
+    throw 'This package uses SAP company assignment and does not need per-user profile provisioning.'
 }
 
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
@@ -284,8 +302,10 @@ try {
         if ($ApproveAllSalesOrderCreates) {
             $lines += @(
                 'SalesOrderCreateScope=ALL',
-                'SalesOrderUpdateApproved=false',
-                'SalesOrderCancelApproved=false'
+                $(if ($ApproveAllSalesOrderModifications) { 'SalesOrderUpdateApproved=true' }
+                  else { 'SalesOrderUpdateApproved=false' }),
+                $(if ($ApproveAllSalesOrderModifications) { 'SalesOrderCancelApproved=true' }
+                  else { 'SalesOrderCancelApproved=false' })
             )
         }
     }
@@ -312,7 +332,9 @@ try {
     else {
         [IO.File]::Move($temporaryProfile, $profilePath)
     }
-    $scope = if ($ApproveAllSalesOrderCreates) {
+    $scope = if ($ApproveAllSalesOrderModifications) {
+        'runtime company allowlist; all item and sales-order reads; eligible sales-order create; open sales-order due-date update and cancellation; item writes disabled; UI identifier omitted'
+    } elseif ($ApproveAllSalesOrderCreates) {
         'runtime company allowlist; all item and sales-order reads; any eligible sales-order create; updates and cancellations disabled; item writes disabled; UI identifier omitted'
     } elseif ($ApproveRuntimeCompanyScope) {
         'runtime company allowlist; all item and sales-order reads; no writes; UI identifier omitted'

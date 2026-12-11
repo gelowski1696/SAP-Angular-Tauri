@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace SapHost.Core
 {
@@ -23,7 +24,9 @@ namespace SapHost.Core
         ProtocolError,
         UnauthorizedLiveStartup,
         CompanyNotAuthorized,
-        HostShuttingDown
+        HostShuttingDown,
+        Timeout,
+        ResultTooLarge
     }
 
     public sealed class HostError
@@ -144,6 +147,34 @@ namespace SapHost.Core
         public int ManufacturerCode { get; }
     }
 
+    public sealed class ItemCatalogEntry
+    {
+        public ItemCatalogEntry(string itemCode, string itemName)
+        {
+            ItemCode = itemCode ?? string.Empty;
+            ItemName = itemName ?? string.Empty;
+        }
+
+        public string ItemCode { get; }
+        public string ItemName { get; }
+    }
+
+    public sealed class ItemCatalogPage
+    {
+        public ItemCatalogPage(IReadOnlyList<ItemInfo> items, int total, int page, int pageSize)
+        {
+            Items = items ?? throw new ArgumentNullException(nameof(items));
+            Total = total;
+            Page = page;
+            PageSize = pageSize;
+        }
+
+        public IReadOnlyList<ItemInfo> Items { get; }
+        public int Total { get; }
+        public int Page { get; }
+        public int PageSize { get; }
+    }
+
     public sealed class SessionContext
     {
         public SessionContext(string sessionId, long generation)
@@ -162,6 +193,9 @@ namespace SapHost.Core
         HostResult<CompanyInfo> GetCompanyInfo();
 
         HostResult<ItemInfo> GetItem(string itemCode);
+
+        HostResult<ItemCatalogPage> ListItems(string query, string filterBy, string sortBy,
+            bool descending, int page, int pageSize, bool refresh);
     }
 
     public interface ICompanionLauncher

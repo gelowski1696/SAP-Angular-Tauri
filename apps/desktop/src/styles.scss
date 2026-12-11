@@ -13,23 +13,23 @@
   --space-12: 48px;
   --radius-sm: 6px;
   --radius-md: 10px;
-  --surface-canvas: #f7f9f9;
+  --surface-canvas: #fafafb;
   --surface-raised: #fff;
-  --surface-sidebar: #f1f5f5;
-  --surface-status: #f5f7f7;
-  --surface-hover: #e7eeee;
-  --surface-selected: #dcebea;
-  --border-subtle: #e3e9e9;
-  --border-default: #cbd6d6;
-  --text-strong: #17292d;
-  --text-default: #2f4247;
-  --text-muted: #53666b;
-  --text-faint: #687b80;
-  --accent: #087f7a;
+  --surface-sidebar: #f3f3f4;
+  --surface-status: #f8f8f9;
+  --surface-hover: #e9e9ed;
+  --surface-selected: #fff;
+  --border-subtle: #e5e5e9;
+  --border-default: #d0d0d9;
+  --text-strong: #1d1d25;
+  --text-default: #373744;
+  --text-muted: #686876;
+  --text-faint: #858593;
+  --accent: #7045d3;
   --accent-ink: #fff;
-  --accent-text: #08736f;
-  --accent-soft: #e5f4f2;
-  --accent-border: #83c9c4;
+  --accent-text: #6539c3;
+  --accent-soft: #f0eafa;
+  --accent-border: #b9a3eb;
   --danger: #ae3029;
   --danger-soft: #fff2f0;
   --success: #21684e;
@@ -38,27 +38,107 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --surface-canvas: #101a1d;
-  --surface-raised: #172327;
-  --surface-sidebar: #142024;
-  --surface-status: #142024;
-  --surface-hover: #24363a;
-  --surface-selected: #244541;
-  --border-subtle: #2b3b3e;
-  --border-default: #3b5155;
-  --text-strong: #f1f6f5;
-  --text-default: #d3e0de;
-  --text-muted: #a9bfbd;
-  --text-faint: #91aaa8;
-  --accent: #68d1c7;
-  --accent-ink: #0c2b2b;
-  --accent-text: #80e0d5;
-  --accent-soft: #1a3a39;
-  --accent-border: #36716d;
+  --surface-canvas: #16151b;
+  --surface-raised: #211f29;
+  --surface-sidebar: #1b1922;
+  --surface-status: #1b1922;
+  --surface-hover: #2e2a38;
+  --surface-selected: #383047;
+  --border-subtle: #37323f;
+  --border-default: #50485b;
+  --text-strong: #f7f5fb;
+  --text-default: #e0dce9;
+  --text-muted: #b7b0c4;
+  --text-faint: #928a9e;
+  --accent: #ad8bf1;
+  --accent-ink: #1c102b;
+  --accent-text: #c4a7ff;
+  --accent-soft: #382b4e;
+  --accent-border: #7658aa;
   --danger: #ffaaa4;
   --danger-soft: #392524;
   --success: #8ce0b5;
   --success-soft: #1f392f;
+}
+
+:root[data-palette='ocean'] {
+  --surface-canvas: #f5f9fa;
+  --surface-raised: #fff;
+  --surface-sidebar: #eaf3f5;
+  --surface-status: #f0f6f7;
+  --surface-hover: #e1eff0;
+  --surface-selected: #fff;
+  --border-subtle: #dce8eb;
+  --border-default: #bfd1d5;
+  --text-strong: #162a32;
+  --text-default: #2f454e;
+  --text-muted: #587078;
+  --text-faint: #6f868d;
+  --accent: #0c7f86;
+  --accent-ink: #fff;
+  --accent-text: #0a6c73;
+  --accent-soft: #e1f5f4;
+  --accent-border: #7ac2c5;
+}
+
+:root[data-palette='ocean'][data-theme='dark'] {
+  --surface-canvas: #0d1b20;
+  --surface-raised: #172b31;
+  --surface-sidebar: #11232a;
+  --surface-status: #11232a;
+  --surface-hover: #244047;
+  --surface-selected: #28474d;
+  --border-subtle: #29454c;
+  --border-default: #41646b;
+  --text-strong: #edf8f7;
+  --text-default: #d5e9e9;
+  --text-muted: #a9c6c8;
+  --text-faint: #81a6a9;
+  --accent: #54c8c6;
+  --accent-ink: #092225;
+  --accent-text: #7fdfdb;
+  --accent-soft: #1d4547;
+  --accent-border: #3c999d;
+}
+
+:root[data-palette='graphite'] {
+  --surface-canvas: #f6f8fb;
+  --surface-raised: #fff;
+  --surface-sidebar: #eef2f6;
+  --surface-status: #f1f4f7;
+  --surface-hover: #e4eaf2;
+  --surface-selected: #fff;
+  --border-subtle: #dae1e9;
+  --border-default: #bdc9d5;
+  --text-strong: #172434;
+  --text-default: #334557;
+  --text-muted: #5b6d7e;
+  --text-faint: #7a8b99;
+  --accent: #275fb7;
+  --accent-ink: #fff;
+  --accent-text: #22549f;
+  --accent-soft: #e8f0ff;
+  --accent-border: #91b3e8;
+}
+
+:root[data-palette='graphite'][data-theme='dark'] {
+  --surface-canvas: #111a25;
+  --surface-raised: #1b2938;
+  --surface-sidebar: #142230;
+  --surface-status: #142230;
+  --surface-hover: #26394d;
+  --surface-selected: #2a4056;
+  --border-subtle: #32485c;
+  --border-default: #496179;
+  --text-strong: #f0f6fd;
+  --text-default: #dbe6f3;
+  --text-muted: #afc0d2;
+  --text-faint: #839bb2;
+  --accent: #7bafff;
+  --accent-ink: #10233a;
+  --accent-text: #9dc3ff;
+  --accent-soft: #243d5d;
+  --accent-border: #5b86c8;
 }
 
 *,
@@ -70,8 +150,18 @@
 html,
 body {
   min-width: 320px;
-  min-height: 100%;
+  width: 100%;
+  height: 100%;
   margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+app-root {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
 }
 
 body {

@@ -35,6 +35,11 @@ if ($toolSignature.Status -ne 'Valid' -or
     throw 'The installed ExtensionPackage.exe signature is not valid.'
 }
 $stageManifest = Get-Content -LiteralPath (Join-Path $stage 'manifest.json') -Raw | ConvertFrom-Json
+$policyLines = @(Get-Content -LiteralPath (Join-Path $hostDirectory 'SapHost.AssignedPackage.policy'))
+if ($policyLines.Count -ne 11 -or
+    $policyLines[1] -cne "ExpectedBuild=$($addonConfig.sapBuild)") {
+    throw 'The staged SAP build policy differs from addon.config.json.'
+}
 $version = [string]$stageManifest.packageVersion
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'The stage version is invalid.' }
 $extensionVersion = [string]$addonConfig.version
@@ -71,7 +76,8 @@ $payload = @(
     'SapHost.Ipc.dll',
     'SapHost.Sdk.dll',
     'Assets\companion-menu.bmp',
-    'companion\sap-b1-companion.exe'
+    'companion\sap-b1-companion.exe',
+    'SapHost.AssignedPackage.policy'
 )
 $fileXml = ($payload | ForEach-Object {
     $escaped = [Security.SecurityElement]::Escape($_)
@@ -96,7 +102,10 @@ $xml = @"
   <Configuration>
     <Repository><Properties /></Repository>
     <Deployment><Properties /></Deployment>
-    <Assignment><Properties /></Assignment>
+    <Assignment><Properties>
+      <Property Name="B1AT_SCOPE" Value="SALES_ORDER_WRITE" Description="Sales-order access for this assigned company" />
+      <Property Name="B1AT_REPORTS" Value="READ_ONLY" Description="Read-only item report queries for this assigned company" />
+    </Properties></Assignment>
   </Configuration>
   <Addons>
     <Addon Name="$extensionNameXml" Group="" ForceFlag="False"
@@ -173,7 +182,14 @@ try {
         $packagedArd.AddOnRegData.Contdata -cne $contact -or
         $packagedArd.AddOnRegData.ExtVersion -cne $extensionVersion -or
         $packagedArd.AddOnRegData.DBType -cne 'MSSQL' -or
-        $packagedArd.AddOnRegData.ClientType -cne 'A') {
+        $packagedArd.AddOnRegData.ClientType -cne 'A' -or
+        @($packagedArd.AddOnRegData.Configuration.Assignment.Properties.Property).Count -ne 2 -or
+        @($packagedArd.AddOnRegData.Configuration.Assignment.Properties.Property | Where-Object {
+            $_.Name -ceq 'B1AT_SCOPE' -and $_.Value -ceq 'SALES_ORDER_WRITE'
+        }).Count -ne 1 -or
+        @($packagedArd.AddOnRegData.Configuration.Assignment.Properties.Property | Where-Object {
+            $_.Name -ceq 'B1AT_REPORTS' -and $_.Value -ceq 'READ_ONLY'
+        }).Count -ne 1) {
         throw 'The packaged ARD does not describe the intended x64 host or review identity.'
     }
     foreach ($operation in @('Installation', 'Uninstallation')) {

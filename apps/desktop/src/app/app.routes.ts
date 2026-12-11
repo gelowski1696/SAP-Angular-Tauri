@@ -33,6 +33,12 @@ export const routes: Routes = [
       ),
     title: 'Diagnostics · SAP B1 Companion',
   },
+  {
+    path: 'reports',
+    loadComponent: () =>
+      import('./features/reports/reports.component').then((module) => module.ReportsComponent),
+    title: 'Reports · SAP B1 Companion',
+  },
   { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
   { path: '**', redirectTo: 'dashboard' },
 ];

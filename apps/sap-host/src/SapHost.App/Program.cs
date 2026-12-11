@@ -43,24 +43,40 @@ namespace SapHost.App
             }
             if (parsed.Request.Mode == StartupMode.OfflineProfileCheck)
             {
-                HostResult<PackagedLiveProfile> checkedProfile = PackagedLiveProfileLoader.Load();
-                if (!checkedProfile.IsSuccess ||
-                    Phase4LaunchAuthorization.FromPackagedProfile(checkedProfile.Value) == null)
+                if (AssignedPackagePolicyLoader.Exists)
                 {
-                    Console.Error.WriteLine("Packaged profile offline verification: FAIL.");
-                    return (int)HostExitCode.UnauthorizedLiveStartup;
+                    HostResult<AssignedPackagePolicy> assigned = AssignedPackagePolicyLoader.Load();
+                    if (!assigned.IsSuccess ||
+                        Phase4LaunchAuthorization.FromAssignedPackage(assigned.Value) == null)
+                    {
+                        Console.Error.WriteLine("Assigned package offline verification: FAIL.");
+                        return (int)HostExitCode.UnauthorizedLiveStartup;
+                    }
+                    Console.WriteLine("Assigned package offline verification: PASS; scope=SAP assignment.");
                 }
-                Console.WriteLine("Packaged profile offline verification: PASS; scope=" +
-                    (checkedProfile.Value.RuntimeCompanyScope
-                        ? "runtime allowlist; read-only; UI identifier omitted"
-                        : checkedProfile.Value.LiveAuthorization.ExpectedCompany + "/" +
-                          checkedProfile.Value.LiveAuthorization.ExpectedItemCode) + ".");
+                else
+                {
+                    HostResult<PackagedLiveProfile> checkedProfile = PackagedLiveProfileLoader.Load();
+                    if (!checkedProfile.IsSuccess ||
+                        Phase4LaunchAuthorization.FromPackagedProfile(checkedProfile.Value) == null)
+                    {
+                        Console.Error.WriteLine("Packaged profile offline verification: FAIL.");
+                        return (int)HostExitCode.UnauthorizedLiveStartup;
+                    }
+                    Console.WriteLine("Packaged profile offline verification: PASS; scope=" +
+                        (checkedProfile.Value.RuntimeCompanyScope
+                            ? "runtime allowlist; UI identifier omitted"
+                            : checkedProfile.Value.LiveAuthorization.ExpectedCompany + "/" +
+                              checkedProfile.Value.LiveAuthorization.ExpectedItemCode) + ".");
+                }
                 Console.WriteLine("SAP COM activation: NOT PERFORMED");
                 return (int)HostExitCode.Success;
             }
 
-            bool packaged = PackagedLiveProfileLoader.Exists;
+            bool assignedPackage = AssignedPackagePolicyLoader.Exists;
+            bool packaged = assignedPackage || PackagedLiveProfileLoader.Exists;
             PackagedLiveProfile profile = null;
+            AssignedPackagePolicy assignedPolicy = null;
             if (packaged)
             {
                 string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
@@ -78,17 +94,34 @@ namespace SapHost.App
                         return (int)HostExitCode.UnauthorizedLiveStartup;
                     }
                 }
-                HostResult<PackagedLiveProfile> loaded = PackagedLiveProfileLoader.Load();
-                if (!loaded.IsSuccess)
+                if (assignedPackage)
                 {
-                    Console.Error.WriteLine("Packaged startup is disabled (" +
-                        loaded.Error.DiagnosticCode + ").");
-                    return (int)HostExitCode.UnauthorizedLiveStartup;
+                    HostResult<AssignedPackagePolicy> loaded = AssignedPackagePolicyLoader.Load();
+                    if (!loaded.IsSuccess)
+                    {
+                        Console.Error.WriteLine("Assigned package startup is disabled (" +
+                            loaded.Error.DiagnosticCode + ").");
+                        return (int)HostExitCode.UnauthorizedLiveStartup;
+                    }
+                    assignedPolicy = loaded.Value;
                 }
-                profile = loaded.Value;
+                else
+                {
+                    HostResult<PackagedLiveProfile> loaded = PackagedLiveProfileLoader.Load();
+                    if (!loaded.IsSuccess)
+                    {
+                        Console.Error.WriteLine("Packaged startup is disabled (" +
+                            loaded.Error.DiagnosticCode + ").");
+                        return (int)HostExitCode.UnauthorizedLiveStartup;
+                    }
+                    profile = loaded.Value;
+                }
             }
 
-            HostResult<LiveTestAuthorization> authorization = packaged
+            HostResult<LiveTestAuthorization> authorization = assignedPackage
+                ? HostResult<LiveTestAuthorization>.Success(
+                    LiveTestAuthorization.ForAssignedPackage(assignedPolicy))
+                : packaged
                 ? HostResult<LiveTestAuthorization>.Success(profile.LiveAuthorization)
                 : LiveTestConfigurationLoader.Load();
             if (!authorization.IsSuccess)
@@ -105,7 +138,9 @@ namespace SapHost.App
                 return (int)HostExitCode.UnauthorizedLiveStartup;
             }
 
-            Phase4LaunchAuthorization phase4 = packaged
+            Phase4LaunchAuthorization phase4 = assignedPackage
+                ? Phase4LaunchAuthorization.FromAssignedPackage(assignedPolicy)
+                : packaged
                 ? Phase4LaunchAuthorization.FromPackagedProfile(profile)
                 : Phase4LaunchAuthorization.Load();
             if ((packaged ||
@@ -129,7 +164,7 @@ namespace SapHost.App
                 return (int)HostExitCode.UnauthorizedLiveStartup;
             }
 
-            bool omitUiIdentifier = packaged && profile.OmitUiIdentifier;
+            bool omitUiIdentifier = assignedPackage || (packaged && profile.OmitUiIdentifier);
             HostResult<string> addonIdentifier = omitUiIdentifier
                 ? HostResult<string>.Success(null)
                 : SapAddonIdentifierValidator.Validate(packaged ? profile.AddonIdentifier :
@@ -149,7 +184,8 @@ namespace SapHost.App
                     addonIdentifier.Value,
                     phase4,
                     packaged,
-                    profile);
+                    profile,
+                    assignedPolicy);
             }
             catch (Exception exception) when (
                 exception is FileNotFoundException ||

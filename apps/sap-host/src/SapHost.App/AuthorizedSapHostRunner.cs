@@ -16,9 +16,11 @@ namespace SapHost.App
             string addonIdentifier,
             Phase4LaunchAuthorization phase4,
             bool enforcePackagedBuild = false,
-            PackagedLiveProfile packagedProfile = null)
+            PackagedLiveProfile packagedProfile = null,
+            AssignedPackagePolicy assignedPolicy = null)
         {
-            bool runtimeCompanyScope = packagedProfile?.RuntimeCompanyScope == true;
+            bool runtimeCompanyScope = assignedPolicy != null ||
+                packagedProfile?.RuntimeCompanyScope == true;
             if (authorization == null ||
                 (string.IsNullOrWhiteSpace(addonIdentifier) && !runtimeCompanyScope))
             {
@@ -49,7 +51,8 @@ namespace SapHost.App
                         addonIdentifier,
                         authorization.ExpectedCompany,
                         packagedProfile?.RuntimeAllowedCompanies,
-                        packagedProfile?.OmitUiIdentifier ?? false)).GetAwaiter().GetResult();
+                        assignedPolicy != null || (packagedProfile?.OmitUiIdentifier ?? false),
+                        assignedPolicy != null)).GetAwaiter().GetResult();
 
                     var timer = Stopwatch.StartNew();
                     HostResult<UiConnectionInfo> uiConnection = dispatcher.InvokeAsync(() =>
@@ -172,15 +175,18 @@ namespace SapHost.App
                             context,
                             boundCompany,
                             authorization.ExpectedItemCode,
-                            packagedProfile?.AllItemReads ?? false,
-                            packagedProfile?.AllSalesOrderReads ?? false,
-                            packagedProfile?.AllSalesOrderCreates ?? false,
+                            assignedPolicy != null || (packagedProfile?.AllItemReads ?? false),
+                            session.ReportReadAssigned,
+                            assignedPolicy != null || (packagedProfile?.AllSalesOrderReads ?? false),
+                            assignedPolicy != null || (packagedProfile?.AllSalesOrderCreates ?? false),
+                            assignedPolicy != null || (packagedProfile?.AllSalesOrderModifications ?? false),
                             packagedProfile?.SalesOrderCustomerCode,
                             packagedProfile?.SalesOrderItemCode));
                         ipcServer.Start();
                         Console.WriteLine("Authenticated local IPC: PASS; protocol=" + IpcProtocol.Version +
                             "; company=" + boundCompany + "; itemScope=" +
-                            (packagedProfile?.AllItemReads == true ? "ALL" : authorization.ExpectedItemCode) + ".");
+                            (assignedPolicy != null || packagedProfile?.AllItemReads == true
+                                ? "ALL" : authorization.ExpectedItemCode) + ".");
                     }
                     else
                     {

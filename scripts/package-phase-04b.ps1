@@ -2,13 +2,17 @@
 param(
     [string] $OutputDirectory = '',
     [switch] $SkipBuild,
-    [string] $SapBusinessOneSdkPath = ''
+    [string] $SapBusinessOneSdkPath = '',
+    [string] $AddonConfigPath = ''
 )
 
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
+if (-not $AddonConfigPath) { $AddonConfigPath = Join-Path $repositoryRoot 'addon.config.json' }
+. (Join-Path $PSScriptRoot 'addon-config.ps1')
+$addonConfig = Get-AddonConfig -Path $AddonConfigPath
 $desktop = Join-Path $repositoryRoot 'apps\desktop'
 $hostOutput = Join-Path $repositoryRoot 'apps\sap-host\src\SapHost.App\bin\windowless\x64\Release\net48'
 $companionOutput = Join-Path $desktop 'src-tauri\target\release\sap-b1-companion.exe'
@@ -71,15 +75,28 @@ foreach ($relativePath in $sources.Keys) {
     New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
     Copy-Item -LiteralPath $sources[$relativePath] -Destination $destination -ErrorAction Stop
 }
+$policyPath = Join-Path $stage 'host\SapHost.AssignedPackage.policy'
+$policyLines = @(
+    'Mode=SAP_ASSIGNED_AUTO_V1',
+    "ExpectedBuild=$($addonConfig.sapBuild)",
+    'AssignmentProperty=B1AT_SCOPE',
+    'AssignmentValue=SALES_ORDER_WRITE'
+)
+foreach ($relativePath in $sources.Keys) {
+    $name = $relativePath.Substring(5)
+    $policyLines += "FileSha256:$name=$((Get-FileHash -LiteralPath $sources[$relativePath] -Algorithm SHA256).Hash)"
+}
+[IO.File]::WriteAllText($policyPath, ($policyLines -join "`n") + "`n",
+    [Text.UTF8Encoding]::new($false))
 $notice = @'
 SAP B1 Companion offline windowless staging artifact.
 This stage is not an installer or SAP-registered add-on.
-No SAP SDK binaries, startup values, credentials, or live authorization files are included.
-The protected packaged profile controls company and read scope. Offline packaging does not grant live access.
+No SAP SDK binaries, startup values, or credentials are included.
+SAP company assignment controls the packaged operation scope. Offline packaging does not grant live access.
 '@
 [IO.File]::WriteAllText((Join-Path $stage 'PACKAGE-NOTICE.txt'), $notice.Trim() + "`n", [Text.UTF8Encoding]::new($false))
 
-$relativeFiles = @('PACKAGE-NOTICE.txt') + @($sources.Keys)
+$relativeFiles = @('PACKAGE-NOTICE.txt', 'host/SapHost.AssignedPackage.policy') + @($sources.Keys)
 $fileEntries = @($relativeFiles | Sort-Object | ForEach-Object {
     $path = Join-Path $stage ($_.Replace('/', '\'))
     [ordered]@{

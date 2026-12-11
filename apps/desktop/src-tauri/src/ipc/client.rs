@@ -28,6 +28,8 @@ use crate::{
 
 const CONNECT_TIMEOUT_MILLISECONDS: u32 = 1_500;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(4);
+const ITEM_CATALOG_TIMEOUT: Duration = Duration::from_secs(20);
+const REPORT_QUERY_TIMEOUT: Duration = Duration::from_secs(5);
 const MAXIMUM_CLIENT_WORKERS: usize = 2;
 static ACTIVE_CLIENT_WORKERS: AtomicUsize = AtomicUsize::new(0);
 
@@ -96,8 +98,15 @@ impl AuthenticatedIpcClient {
                 let _ = sender.send(result);
             })
             .map_err(|_| AppError::backend_unavailable())?;
+        let timeout = if operation == "execute_report_query" {
+            REPORT_QUERY_TIMEOUT
+        } else if operation == "list_items" {
+            self.timeout.max(ITEM_CATALOG_TIMEOUT)
+        } else {
+            self.timeout
+        };
         receiver
-            .recv_timeout(self.timeout)
+            .recv_timeout(timeout)
             .map_err(|_| AppError::request_timeout())?
     }
 }

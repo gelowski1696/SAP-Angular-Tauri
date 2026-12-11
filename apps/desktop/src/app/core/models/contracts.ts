@@ -10,6 +10,7 @@ export interface ConnectionStatus {
   hostConnected: boolean;
   authenticated: boolean;
   crudAuthorized: boolean;
+  reportReadAuthorized?: boolean;
   salesOrderAuthorized: boolean;
   salesOrderModifyAuthorized: boolean;
   salesOrderReadAuthorized: boolean;
@@ -47,8 +48,79 @@ export interface ItemRecord {
   active: boolean;
   inventoryUom: string | null;
 }
+export interface ItemCatalogPage {
+  items: ItemRecord[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+export interface ItemCatalogRequest {
+  query: string;
+  filterBy: 'all' | 'code' | 'name';
+  sortBy: 'code' | 'name';
+  descending: boolean;
+  page: number;
+  pageSize: 15 | 30;
+  refresh: boolean;
+}
 export interface ItemLookupRequest {
   itemCode: string;
+}
+export type ItemReportField =
+  | 'itemCode'
+  | 'itemName'
+  | 'itemGroup'
+  | 'inventoryUom'
+  | 'active'
+  | 'inventoryItem'
+  | 'salesItem'
+  | 'purchaseItem';
+
+export interface ReportDefinition {
+  schemaVersion: 1 | 2;
+  id: string;
+  kind: 'data';
+  datasetId: 'items';
+  title: string;
+  columns: ItemReportField[];
+  query: string;
+  filterBy: 'all' | 'code' | 'name';
+  sortBy: 'code' | 'name';
+  descending: boolean;
+  pageSize: 15 | 30;
+  modifiedAtEpochMs: number;
+  queryPlan?: ReportQueryPlan;
+}
+export interface ReportQueryFilter {
+  fieldId: string;
+  comparison: 'eq' | 'gte' | 'lte';
+  value: string;
+}
+export interface ReportQueryPlan {
+  sourceId: 'items';
+  columns: string[];
+  joins: string[];
+  filters: ReportQueryFilter[];
+  sortBy: string;
+  descending: boolean;
+  groupBy: string[];
+  includeCount: boolean;
+  includeOnHandSum: boolean;
+}
+export interface CompiledReportQuery {
+  sql: string;
+  resultFields: string[];
+}
+export interface ReportQueryPage {
+  fields: string[];
+  rows: (string | null)[][];
+  total: number;
+  page: number;
+  pageSize: number;
+  durationMs: number;
+}
+export interface ReportIdRequest {
+  id: string;
 }
 export interface ItemDraft {
   itemCode: string;
@@ -62,11 +134,17 @@ export interface ItemDraft {
 export interface SalesOrderLineDraft {
   itemCode: string;
   quantity: number;
+  priceAfterVat?: number;
+  warehouseCode?: string;
 }
 export interface SalesOrderDraft {
   cardCode: string;
   dueDate: string;
   lines: SalesOrderLineDraft[];
+  externalReference?: string;
+  postingDate?: string;
+  shippingAddress?: string;
+  comments?: string;
 }
 export interface OrderKeyRequest {
   docEntry: number;
@@ -82,6 +160,7 @@ export interface SalesOrder {
   dueDate: string;
   status: string;
   lines: SalesOrderLineDraft[];
+  externalReference?: string | null;
 }
 export interface DiagnosticEntry {
   name: string;
@@ -119,6 +198,8 @@ export type AppErrorCode =
   | 'PROTOCOL_INCOMPATIBLE'
   | 'SESSION_INVALIDATED'
   | 'REQUEST_TIMEOUT'
+  | 'RESULT_TOO_LARGE'
+  | 'REPORT_NOT_AUTHORIZED'
   | 'UNAUTHORIZED_ITEM'
   | 'UNAUTHORIZED_COMPANY'
   | 'BUSY'

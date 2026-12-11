@@ -42,6 +42,7 @@ namespace SapHost.Tests
             Run("Runtime company profile requires exact read-only scope", RuntimeCompanyProfile);
             Run("Runtime company profile rejects invalid allowlist", RuntimeCompanyProfileRejectsInvalidScope);
             Run("Runtime sales-order creation requires exact scope", RuntimeSalesOrderCreateScope);
+            Run("SAP-assigned package policy requires exact hashes and scope", AssignedPackagePolicyScope);
             Run("Sales-order read and write scopes remain separate", SalesOrderScope);
             Run("Configured packaged scope", ConfiguredPackagedScope);
             Run("Packaged profile rejects missing approval", PackagedProfileRejectsMissingApproval);
@@ -60,6 +61,12 @@ namespace SapHost.Tests
             Run("Item lookup not found", ItemLookupNotFound);
             Run("Invalid item code", InvalidItemCode);
             Run("Item active date boundaries", ItemActiveDateBoundaries);
+            Run("Item catalog filter sort and page", ItemCatalogFilterSortAndPage);
+            Run("Report query compiler bounded projection and join", ReportQueryProjection);
+            Run("Report query compiler grouping and totals", ReportQueryGrouping);
+            Run("Report query compiler rejects injected structure", ReportQueryRejectsStructure);
+            Run("Report query compiler escapes typed values", ReportQueryTypedValues);
+            Run("Report query page and soft limit", ReportQueryPageLimits);
             Run("Fake SDK failure", FakeSdkFailure);
             Run("Menu registration", MenuRegistration);
             Run("Duplicate menu prevention", DuplicateMenuPrevention);
@@ -364,16 +371,59 @@ namespace SapHost.Tests
             });
             HostResult<PackagedLiveProfile> result = PackagedLiveProfile.Parse(lines);
             Assert(result.IsSuccess && result.Value.AllSalesOrderCreates &&
+                !result.Value.AllSalesOrderModifications &&
                 !result.Value.SalesOrderTestAuthorized && result.Value.AllSalesOrderReads,
                 "create-only runtime scope was rejected or widened");
             lines[26] = "SalesOrderUpdateApproved=true";
-            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "update was enabled by create scope");
-            lines[26] = "SalesOrderUpdateApproved=false";
+            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess,
+                "update without cancellation was accepted");
             lines[27] = "SalesOrderCancelApproved=true";
-            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "cancel was enabled by create scope");
+            result = PackagedLiveProfile.Parse(lines);
+            Assert(result.IsSuccess && result.Value.AllSalesOrderCreates &&
+                result.Value.AllSalesOrderModifications && result.Value.AllSalesOrderReads,
+                "runtime update and cancellation scope was rejected");
+            lines[26] = "SalesOrderUpdateApproved=false";
+            Assert(!PackagedLiveProfile.Parse(lines).IsSuccess,
+                "cancellation without update was accepted");
             lines[27] = "SalesOrderCancelApproved=false";
             lines[25] = "SalesOrderCreateScope=NONE";
             Assert(!PackagedLiveProfile.Parse(lines).IsSuccess, "unapproved create scope was accepted");
+        }
+
+        private static void AssignedPackagePolicyScope()
+        {
+            List<string> lines = new[]
+            {
+                "Mode=SAP_ASSIGNED_AUTO_V1", "ExpectedBuild=10.00.281",
+                "AssignmentProperty=B1AT_SCOPE", "AssignmentValue=SALES_ORDER_WRITE"
+            }.Concat(AssignedPackagePolicy.PayloadPaths.Select(path =>
+                "FileSha256:" + path + "=" + new string('A', 64))).ToList();
+            HostResult<AssignedPackagePolicy> result = AssignedPackagePolicy.Parse(lines);
+            Assert(result.IsSuccess && result.Value.ExpectedBuild == "10.00.281" &&
+                result.Value.FileHashes.Count == AssignedPackagePolicy.PayloadPaths.Length,
+                "valid assigned package policy was rejected");
+            Assert(LiveTestAuthorization.ForAssignedPackage(result.Value).TemporaryMenuApproved,
+                "assigned package omitted menu authorization");
+            Assert(AssignedPackagePolicy.AllowsAssignment("TEST_COMPANY", "SALES_ORDER_WRITE") &&
+                !AssignedPackagePolicy.AllowsAssignment("TEST_COMPANY", "READ_ONLY") &&
+                !AssignedPackagePolicy.AllowsAssignment("OTHER/COMPANY", "SALES_ORDER_WRITE") &&
+                !AssignedPackagePolicy.AllowsAssignment(null, "SALES_ORDER_WRITE"),
+                "assignment scope accepted an unapproved company or value");
+            Assert(AssignedPackagePolicy.AllowsReportRead("READ_ONLY") &&
+                !AssignedPackagePolicy.AllowsReportRead(null) &&
+                !AssignedPackagePolicy.AllowsReportRead("SALES_ORDER_WRITE"),
+                "report assignment accepted a missing or wrong value");
+            lines[3] = "AssignmentValue=READ_ONLY";
+            Assert(!AssignedPackagePolicy.Parse(lines).IsSuccess,
+                "package policy accepted a weaker assignment value");
+            lines[3] = "AssignmentValue=SALES_ORDER_WRITE";
+            lines[4] = "FileSha256:" + AssignedPackagePolicy.PayloadPaths[0] + "=" + new string('0', 63);
+            Assert(!AssignedPackagePolicy.Parse(lines).IsSuccess,
+                "package policy accepted an invalid executable hash");
+            lines[4] = "FileSha256:" + AssignedPackagePolicy.PayloadPaths[0] + "=" + new string('A', 64);
+            lines.Add("Extra=true");
+            Assert(!AssignedPackagePolicy.Parse(lines).IsSuccess,
+                "package policy accepted an extra directive");
         }
 
         private static void SalesOrderScope()
@@ -880,10 +930,14 @@ namespace SapHost.Tests
 
         private static void IpcOperationAllowlist()
         {
-            Assert(IpcProtocol.Operations.Length == 13, "unexpected operation count");
+            Assert(IpcProtocol.Operations.Length == 16, "unexpected operation count");
+            Assert(IpcProtocol.Operations.Contains("list_items"), "item listing operation missing");
+            Assert(IpcProtocol.Operations.Contains("compile_report_query"), "report compilation operation missing");
+            Assert(IpcProtocol.Operations.Contains("execute_report_query"), "bounded report execution missing");
             Assert(IpcProtocol.Operations.Contains("get_item_by_code"), "item operation missing");
             Assert(IpcProtocol.Operations.Contains("cancel_sales_order"), "sales order cancellation missing");
-            Assert(!IpcProtocol.Operations.Any(value => value.IndexOf("sql", StringComparison.OrdinalIgnoreCase) >= 0), "SQL operation exposed");
+            Assert(!IpcProtocol.Operations.Any(value => value.Contains("do_query") ||
+                value.Contains("raw_sql")), "raw SQL operation exposed");
         }
 
         private static void IpcAuthenticationProof()
@@ -985,6 +1039,132 @@ namespace SapHost.Tests
             Assert(backend.GetSalesOrder(entry).Value.Status == "Cancelled", "order cancellation was not visible");
         }
 
+        private static void ItemCatalogFilterSortAndPage()
+        {
+            var catalog = new List<ItemCatalogEntry>();
+            for (int index = 0; index < 33; index++)
+                catalog.Add(new ItemCatalogEntry("IT" + index.ToString("D2"),
+                    index % 2 == 0 ? "Bolt " + index : "Nut " + index));
+            HostResult<ItemCatalogSelection> first = ItemCatalog.Select(
+                catalog, "bolt", "all", "code", false, 1, 15);
+            Assert(first.IsSuccess && first.Value.Total == 17 && first.Value.Items.Count == 15,
+                "catalog filtering or first page changed");
+            HostResult<ItemCatalogSelection> last = ItemCatalog.Select(
+                catalog, "bolt", "all", "code", true, 2, 15);
+            Assert(last.IsSuccess && last.Value.Total == 17 && last.Value.Items.Count == 2 &&
+                last.Value.Items[0].ItemCode == "IT02", "catalog descending page changed");
+            HostResult<ItemCatalogSelection> codeOnly = ItemCatalog.Select(
+                catalog, "bolt", "code", "code", false, 1, 15);
+            Assert(codeOnly.IsSuccess && codeOnly.Value.Total == 0,
+                "code-only filter matched an item name");
+            Assert(!ItemCatalog.Select(catalog, "", "all", "price", false, 1, 15).IsSuccess,
+                "unsupported sort field accepted");
+        }
+
+        private static ReportQueryDefinition ItemQuery(
+            IReadOnlyList<string> columns = null, IReadOnlyList<ReportQueryFilter> filters = null,
+            string sortBy = "itemCode", IReadOnlyList<string> groups = null,
+            bool count = false, bool onHandSum = false, IReadOnlyList<string> joins = null) =>
+            new ReportQueryDefinition("items", columns ?? new[] { "itemCode", "itemName" },
+                filters ?? new ReportQueryFilter[0], sortBy, false,
+                groups ?? new string[0], count, onHandSum, joins);
+
+        private static void ReportQueryProjection()
+        {
+            HostResult<CompiledReportQuery> result = ReportQueryCompiler.Compile(ItemQuery(
+                new[] { "itemCode", "groupName", "inventoryUom" },
+                new[] { new ReportQueryFilter("salesItem", "eq", "yes") }, joins: new[] { "itemGroup" }));
+            Assert(result.IsSuccess, "approved item query rejected");
+            Assert(result.Value.Sql.StartsWith("SELECT TOP 501 ", StringComparison.Ordinal),
+                "row cap was not compiled into SQL");
+            Assert(result.Value.Sql.Contains("LEFT JOIN [OITB] T1 ON T1.[ItmsGrpCod] = T0.[ItmsGrpCod]"),
+                "approved item group join was not fixed by the compiler");
+            Assert(result.Value.Sql.Contains("T0.[SellItem] = 'Y'"), "typed yes/no filter missing");
+            Assert(result.Value.ResultFields.SequenceEqual(new[] { "itemCode", "groupName", "inventoryUom" }),
+                "result fields differ from projection");
+        }
+
+        private static void ReportQueryGrouping()
+        {
+            HostResult<CompiledReportQuery> result = ReportQueryCompiler.Compile(ItemQuery(
+                new[] { "groupName" }, null, "onHandTotal", new[] { "groupName" }, true, true,
+                new[] { "itemGroup" }));
+            Assert(result.IsSuccess && result.Value.Sql.Contains("GROUP BY T1.[ItmsGrpNam]"),
+                "approved grouping was not generated");
+            Assert(result.Value.Sql.Contains("COUNT_BIG(*) AS [rowCount]") &&
+                result.Value.Sql.Contains("SUM(T0.[OnHand]) AS [onHandTotal]"),
+                "approved totals were not generated");
+            Assert(!ReportQueryCompiler.Compile(ItemQuery(
+                new[] { "itemName" }, null, "itemName", new[] { "groupName" }, true)).IsSuccess,
+                "non-grouped field was accepted with an aggregate");
+            Assert(!ReportQueryCompiler.Compile(ItemQuery(new[] { "groupName" }, sortBy: "groupName")).IsSuccess,
+                "group-name projection without approved join was accepted");
+            Assert(!ReportQueryCompiler.Compile(ItemQuery(joins: new[] { "itemGroup" })).IsSuccess,
+                "unnecessary join was accepted");
+        }
+
+        private static void ReportQueryRejectsStructure()
+        {
+            Assert(!ReportQueryCompiler.Compile(new ReportQueryDefinition("ORDR", new[] { "itemCode" },
+                new ReportQueryFilter[0], "itemCode", false, new string[0], false, false)).IsSuccess,
+                "unknown source was accepted");
+            foreach (string value in new[] { "T0.ItemCode", "itemCode; DELETE FROM OITM", "rowCount" })
+                Assert(!ReportQueryCompiler.Compile(ItemQuery(new[] { value })).IsSuccess,
+                    "unregistered projection accepted");
+            Assert(!ReportQueryCompiler.Compile(ItemQuery(filters: new[] {
+                new ReportQueryFilter("itemCode) OR 1=1 --", "eq", "A") })).IsSuccess,
+                "unregistered filter accepted");
+            Assert(!ReportQueryCompiler.Compile(ItemQuery(sortBy: "itemCode DESC; DELETE FROM OITM")).IsSuccess,
+                "unregistered sort expression accepted");
+            Assert(!ReportQueryCompiler.Compile(ItemQuery(filters: new[] {
+                new ReportQueryFilter("itemName", "like", "%") })).IsSuccess,
+                "unsupported operator accepted");
+        }
+
+        private static void ReportQueryTypedValues()
+        {
+            HostResult<CompiledReportQuery> result = ReportQueryCompiler.Compile(ItemQuery(
+                filters: new[] { new ReportQueryFilter("itemName", "eq", "O'Brien -- ;") }));
+            Assert(result.IsSuccess && result.Value.Sql.Contains("N'O''Brien -- ;'"),
+                "text value did not remain inside a single escaped SQL literal");
+            Assert(!ReportQueryCompiler.Compile(ItemQuery(filters: new[] {
+                new ReportQueryFilter("itemName", "eq", "line\nfeed") })).IsSuccess,
+                "control character accepted");
+            Assert(!ReportQueryCompiler.Compile(ItemQuery(filters: new[] {
+                new ReportQueryFilter("itemName", "eq", "\ud800") })).IsSuccess,
+                "unpaired surrogate accepted");
+            Assert(!ReportQueryCompiler.Compile(ItemQuery(filters: new[] {
+                new ReportQueryFilter("onHand", "gte", "1;DELETE") })).IsSuccess,
+                "untyped number accepted");
+            Assert(!ReportQueryCompiler.Compile(ItemQuery(filters: new[] {
+                new ReportQueryFilter("groupCode", "eq", "1.5") })).IsSuccess,
+                "fractional group code accepted");
+        }
+
+        private static void ReportQueryPageLimits()
+        {
+            CompiledReportQuery compiled = ReportQueryCompiler.Compile(ItemQuery(
+                new[] { "itemCode" })).Value;
+            string[][] rows = Enumerable.Range(0, 31).Select(index =>
+                new[] { "IT" + index.ToString("D3") }).ToArray();
+            HostResult<ReportQueryPage> second = ReportQueryLimits.SelectPage(
+                compiled, rows, 2, 15, 100);
+            Assert(second.IsSuccess && second.Value.Total == 31 &&
+                second.Value.Rows.Count == 15 && second.Value.Rows[0][0] == "IT015",
+                "report page selection changed");
+            Assert(!ReportQueryLimits.SelectPage(compiled, rows, 4, 15, 100).IsSuccess,
+                "out-of-range page was accepted");
+            Assert(ReportQueryLimits.SelectPage(compiled, rows, 1, 15, 5001)
+                .Error.Code == HostErrorCode.Timeout, "soft time limit was not enforced");
+            string[][] overflow = Enumerable.Range(0, 501).Select(index =>
+                new[] { index.ToString() }).ToArray();
+            Assert(ReportQueryLimits.SelectPage(compiled, overflow, 1, 15, 1)
+                .Error.Code == HostErrorCode.ResultTooLarge, "row limit was not enforced");
+            Assert(ReportQueryLimits.SelectPage(compiled,
+                new[] { new[] { new string('A', 513) } }, 1, 15, 1)
+                .Error.Code == HostErrorCode.ResultTooLarge, "cell limit was not enforced");
+        }
+
         private static void StrictCrudPayloadFields()
         {
             var payload = new Dictionary<string, object> { { "docEntry", 12 }, { "unexpected", true } };
@@ -993,6 +1173,18 @@ namespace SapHost.Tests
                 "integer payload changed");
             AssertThrows<InvalidDataException>(() => StrictJson.PayloadInt32(
                 new Dictionary<string, object> { { "docEntry", 12.5 } }, "docEntry"));
+            var order = new Dictionary<string, object>
+            {
+                { "cardCode", "C001" }, { "dueDate", "2027-01-15" }, { "lines", new object[] { } },
+                { "externalReference", "WH01-42" }
+            };
+            StrictJson.RequirePayloadFieldsWithOptional(order,
+                new[] { "cardCode", "dueDate", "lines" }, "externalReference");
+            Assert(StrictJson.PayloadOptionalString(order, "externalReference", 100) == "WH01-42",
+                "external reference was lost");
+            order.Add("unexpected", true);
+            AssertThrows<InvalidDataException>(() => StrictJson.RequirePayloadFieldsWithOptional(order,
+                new[] { "cardCode", "dueDate", "lines" }, "externalReference"));
         }
 
         private static void FakeIpcSessionInvalidation()
@@ -1224,6 +1416,21 @@ namespace SapHost.Tests
                     null,
                     true,
                     "EA"));
+            }
+
+            public HostResult<ItemCatalogPage> ListItems(string query, string filterBy, string sortBy,
+                bool descending, int page, int pageSize, bool refresh)
+            {
+                if (fail) return HostResult<ItemCatalogPage>.Failure(SdkFailure());
+                HostResult<ItemCatalogSelection> selected = ItemCatalog.Select(
+                    new[] { new ItemCatalogEntry("TEST-001", "Fake Item") },
+                    query, filterBy, sortBy, descending, page, pageSize);
+                if (!selected.IsSuccess) return HostResult<ItemCatalogPage>.Failure(selected.Error);
+                var rows = selected.Value.Items.Count == 0
+                    ? new ItemInfo[0]
+                    : new[] { GetItem("TEST-001").Value };
+                return HostResult<ItemCatalogPage>.Success(new ItemCatalogPage(
+                    rows, selected.Value.Total, page, pageSize));
             }
 
             private static HostError SdkFailure() =>

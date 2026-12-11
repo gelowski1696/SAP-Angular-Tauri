@@ -28,34 +28,49 @@ namespace SapHost.Core
 
     public sealed class SalesOrderLineDraft
     {
-        public SalesOrderLineDraft(string itemCode, double quantity)
+        public SalesOrderLineDraft(string itemCode, double quantity,
+            double? priceAfterVat = null, string warehouseCode = null)
         {
             ItemCode = itemCode;
             Quantity = quantity;
+            PriceAfterVat = priceAfterVat;
+            WarehouseCode = warehouseCode;
         }
 
         public string ItemCode { get; }
         public double Quantity { get; }
+        public double? PriceAfterVat { get; }
+        public string WarehouseCode { get; }
     }
 
     public sealed class SalesOrderDraft
     {
-        public SalesOrderDraft(string cardCode, DateTime dueDate, IReadOnlyList<SalesOrderLineDraft> lines)
+        public SalesOrderDraft(string cardCode, DateTime dueDate, IReadOnlyList<SalesOrderLineDraft> lines,
+            string externalReference = null, DateTime? postingDate = null,
+            string shippingAddress = null, string comments = null)
         {
             CardCode = cardCode;
             DueDate = dueDate;
             Lines = lines;
+            ExternalReference = externalReference;
+            PostingDate = postingDate;
+            ShippingAddress = shippingAddress;
+            Comments = comments;
         }
 
         public string CardCode { get; }
         public DateTime DueDate { get; }
         public IReadOnlyList<SalesOrderLineDraft> Lines { get; }
+        public string ExternalReference { get; }
+        public DateTime? PostingDate { get; }
+        public string ShippingAddress { get; }
+        public string Comments { get; }
     }
 
     public sealed class SalesOrderInfo
     {
         public SalesOrderInfo(int docEntry, int docNum, string cardCode, DateTime dueDate,
-            string status, IReadOnlyList<SalesOrderLineDraft> lines)
+            string status, IReadOnlyList<SalesOrderLineDraft> lines, string externalReference = null)
         {
             DocEntry = docEntry;
             DocNum = docNum;
@@ -63,6 +78,7 @@ namespace SapHost.Core
             DueDate = dueDate;
             Status = status;
             Lines = lines;
+            ExternalReference = externalReference;
         }
 
         public int DocEntry { get; }
@@ -71,6 +87,7 @@ namespace SapHost.Core
         public DateTime DueDate { get; }
         public string Status { get; }
         public IReadOnlyList<SalesOrderLineDraft> Lines { get; }
+        public string ExternalReference { get; }
     }
 
     public interface ISapCrudAdapter

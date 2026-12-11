@@ -3,13 +3,15 @@ use tauri::State;
 use crate::{
     AppState,
     domain::{
-        APP_VERSION, AppInfo, CompanyInfo, ConnectionStatus, ConnectionTestResult, Diagnostics,
-        Item, ItemDraft, ItemLookupRequest, OrderKeyRequest, OrderUpdateRequest, SalesOrder,
-        SalesOrderDraft,
+        APP_VERSION, AppInfo, CompanyInfo, CompiledReportQuery, ConnectionStatus,
+        ConnectionTestResult, Diagnostics, Item, ItemCatalogPage, ItemCatalogRequest, ItemDraft,
+        ItemLookupRequest, OrderKeyRequest, OrderUpdateRequest, ReportDefinition, ReportIdRequest,
+        ReportQueryPage, ReportQueryPlan, SalesOrder, SalesOrderDraft,
     },
     errors::AppError,
     sap::gateway::SapGateway,
     services::normalize_item_code,
+    services::reports,
 };
 
 #[tauri::command]
@@ -50,6 +52,104 @@ pub async fn get_item_by_code(
     tauri::async_runtime::spawn_blocking(move || gateway.item_by_code(&item_code))
         .await
         .map_err(|_| AppError::backend_unavailable())?
+}
+
+#[tauri::command]
+pub async fn list_items(
+    state: State<'_, AppState>,
+    request: ItemCatalogRequest,
+) -> Result<ItemCatalogPage, AppError> {
+    if request.query.chars().count() > 100
+        || request.query.chars().any(char::is_control)
+        || !matches!(request.filter_by.as_str(), "all" | "code" | "name")
+        || (request.sort_by != "code" && request.sort_by != "name")
+        || request.page < 1
+        || (request.page_size != 15 && request.page_size != 30)
+    {
+        return Err(AppError::invalid_input("Enter valid item list options."));
+    }
+    let gateway = state.gateway.clone();
+    tauri::async_runtime::spawn_blocking(move || gateway.list_items(request))
+        .await
+        .map_err(|_| AppError::backend_unavailable())?
+}
+
+#[tauri::command]
+pub async fn compile_report_query(
+    state: State<'_, AppState>,
+    plan: ReportQueryPlan,
+) -> Result<CompiledReportQuery, AppError> {
+    plan.validate()?;
+    let gateway = state.gateway.clone();
+    tauri::async_runtime::spawn_blocking(move || gateway.compile_report_query(plan))
+        .await
+        .map_err(|_| AppError::backend_unavailable())?
+}
+
+#[tauri::command]
+pub async fn execute_report_query(
+    state: State<'_, AppState>,
+    plan: ReportQueryPlan,
+    page: i32,
+    page_size: i32,
+) -> Result<ReportQueryPage, AppError> {
+    plan.validate()?;
+    if !(1..=34).contains(&page) || !matches!(page_size, 15 | 30) {
+        return Err(AppError::invalid_input("Enter valid report page options."));
+    }
+    let gateway = state.gateway.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        gateway.execute_report_query(plan, page, page_size)
+    })
+    .await
+    .map_err(|_| AppError::backend_unavailable())?
+}
+
+#[tauri::command]
+pub async fn list_report_definitions(
+    state: State<'_, AppState>,
+) -> Result<Vec<ReportDefinition>, AppError> {
+    let gateway = state.gateway.clone();
+    let lock = state.report_lock.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let company = gateway.company_info()?;
+        let _guard = lock.lock().map_err(|_| AppError::backend_unavailable())?;
+        reports::list(&company.database_name)
+    })
+    .await
+    .map_err(|_| AppError::backend_unavailable())?
+}
+
+#[tauri::command]
+pub async fn save_report_definition(
+    state: State<'_, AppState>,
+    definition: ReportDefinition,
+) -> Result<ReportDefinition, AppError> {
+    let gateway = state.gateway.clone();
+    let lock = state.report_lock.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let company = gateway.company_info()?;
+        let _guard = lock.lock().map_err(|_| AppError::backend_unavailable())?;
+        reports::save(&company.database_name, definition)
+    })
+    .await
+    .map_err(|_| AppError::backend_unavailable())?
+}
+
+#[tauri::command]
+pub async fn delete_report_definition(
+    state: State<'_, AppState>,
+    request: ReportIdRequest,
+) -> Result<bool, AppError> {
+    let gateway = state.gateway.clone();
+    let lock = state.report_lock.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let company = gateway.company_info()?;
+        let _guard = lock.lock().map_err(|_| AppError::backend_unavailable())?;
+        reports::remove(&company.database_name, &request.id)
+    })
+    .await
+    .map_err(|_| AppError::backend_unavailable())?
 }
 
 #[tauri::command]
@@ -160,6 +260,13 @@ fn validate_order_draft(mut draft: SalesOrderDraft) -> Result<SalesOrderDraft, A
         || draft.card_code.chars().count() > 15
         || draft.card_code.chars().any(char::is_control)
         || !iso_date(&draft.due_date)
+        || draft
+            .posting_date
+            .as_deref()
+            .is_some_and(|date| !iso_date(date))
+        || !valid_optional_text(&draft.external_reference, 100)
+        || !valid_optional_text(&draft.shipping_address, 254)
+        || !valid_optional_text(&draft.comments, 254)
         || draft.lines.is_empty()
         || draft.lines.len() > 100
     {
@@ -172,8 +279,25 @@ fn validate_order_draft(mut draft: SalesOrderDraft) -> Result<SalesOrderDraft, A
                 "Enter a positive quantity for each line.",
             ));
         }
+        if line
+            .price_after_vat
+            .is_some_and(|price| !price.is_finite() || price < 0.0)
+            || !valid_optional_text(&line.warehouse_code, 8)
+        {
+            return Err(AppError::invalid_input(
+                "Enter valid order line pricing and warehouse.",
+            ));
+        }
     }
     Ok(draft)
+}
+
+fn valid_optional_text(value: &Option<String>, max_chars: usize) -> bool {
+    value.as_ref().is_none_or(|text| {
+        !text.trim().is_empty()
+            && text.chars().count() <= max_chars
+            && !text.chars().any(char::is_control)
+    })
 }
 
 fn positive_doc_entry(value: i32) -> Result<i32, AppError> {

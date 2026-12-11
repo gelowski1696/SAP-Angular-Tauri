@@ -1,8 +1,11 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  AfterViewInit,
+  ElementRef,
+  HostListener,
   OnDestroy,
-  computed,
+  ViewChild,
   inject,
   signal,
 } from '@angular/core';
@@ -10,40 +13,64 @@ import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { normalizeAppError } from './core/errors/app-error';
 import { AppError, ConnectionStatus } from './core/models/contracts';
 import { SapClientService } from './core/services/sap-client.service';
-import { ButtonModule } from 'primeng/button';
+import {
+  ThemeService,
+  type ThemePreference,
+  type VisualTheme,
+} from './core/services/theme.service';
 import { TagModule } from 'primeng/tag';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, ButtonModule, TagModule],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet, TagModule],
   templateUrl: './app.html',
   styleUrl: './app.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class App implements OnDestroy {
+export class App implements AfterViewInit, OnDestroy {
   private readonly sapClient = inject(SapClientService);
-  readonly theme = signal<'light' | 'dark'>('light');
+  private readonly themeService = inject(ThemeService);
+  @ViewChild('themeMenu') private themeMenu?: ElementRef<HTMLDetailsElement>;
+  readonly theme = this.themeService.resolved;
+  readonly themePreference = this.themeService.preference;
+  readonly palette = this.themeService.palette;
+  readonly sidebarCollapsed = signal(false);
   readonly connection = signal<ConnectionStatus | null>(null);
   readonly modeError = signal<AppError | null>(null);
   private readonly connectionMonitor: ReturnType<typeof setInterval>;
   private monitoring = false;
-  readonly themeLabel = computed(() =>
-    this.theme() === 'light' ? 'Switch to dark theme' : 'Switch to light theme',
-  );
-
   constructor() {
-    document.documentElement.dataset['theme'] = this.theme();
     this.connectionMonitor = setInterval(() => void this.refreshLiveConnection(), 3000);
     void this.refreshLiveConnection();
+  }
+
+  ngAfterViewInit(): void {
+    // PrimeNG registers its token stylesheet when components first render.
+    this.themeService.refreshPalette();
   }
 
   ngOnDestroy(): void {
     clearInterval(this.connectionMonitor);
   }
 
-  toggleTheme(): void {
-    this.theme.update((theme) => (theme === 'light' ? 'dark' : 'light'));
-    document.documentElement.dataset['theme'] = this.theme();
+  selectTheme(preference: ThemePreference): void {
+    this.themeService.setPreference(preference);
+    if (this.themeMenu) this.themeMenu.nativeElement.open = false;
+  }
+
+  selectPalette(palette: VisualTheme): void {
+    this.themeService.setPalette(palette);
+    if (this.themeMenu) this.themeMenu.nativeElement.open = false;
+  }
+
+  @HostListener('document:click', ['$event'])
+  closeThemeMenuOnOutsideClick(event: MouseEvent): void {
+    const menu = this.themeMenu?.nativeElement;
+    if (menu?.open && !menu.contains(event.target as Node)) menu.open = false;
+  }
+
+  toggleSidebar(): void {
+    this.sidebarCollapsed.update((collapsed) => !collapsed);
   }
 
   async refreshLiveConnection(): Promise<void> {

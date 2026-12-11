@@ -38,6 +38,7 @@ namespace SapHost.Sdk
                 item = (SAPbobsCOM.Items)diCompany.GetBusinessObject(SAPbobsCOM.BoObjectTypes.oItems);
                 ApplyItemDraft(item, draft);
                 HostError error = SapWriteError(item.Add(), "SDK_ITEM_CREATE");
+                if (error == null) itemCatalog = null;
                 return error == null
                     ? HostResult<string>.Success(draft.ItemCode.Trim())
                     : HostResult<string>.Failure(error);
@@ -60,6 +61,7 @@ namespace SapHost.Sdk
                 if (!item.GetByKey(draft.ItemCode.Trim())) return Missing<bool>("SDK_ITEM_NOT_FOUND");
                 ApplyItemDraft(item, draft);
                 HostError error = SapWriteError(item.Update(), "SDK_ITEM_UPDATE");
+                if (error == null) itemCatalog = null;
                 return error == null ? HostResult<bool>.Success(true) : HostResult<bool>.Failure(error);
             }
             catch (Exception exception) { return HostResult<bool>.Failure(MapException(exception, "SDK_ITEM_UPDATE")); }
@@ -79,6 +81,7 @@ namespace SapHost.Sdk
                 item = (SAPbobsCOM.Items)diCompany.GetBusinessObject(SAPbobsCOM.BoObjectTypes.oItems);
                 if (!item.GetByKey(code.Value)) return Missing<bool>("SDK_ITEM_NOT_FOUND");
                 HostError error = SapWriteError(item.Remove(), "SDK_ITEM_REMOVE");
+                if (error == null) itemCatalog = null;
                 return error == null ? HostResult<bool>.Success(true) : HostResult<bool>.Failure(error);
             }
             catch (Exception exception) { return HostResult<bool>.Failure(MapException(exception, "SDK_ITEM_REMOVE")); }
@@ -109,7 +112,7 @@ namespace SapHost.Sdk
                     : order.DocumentStatus == SAPbobsCOM.BoStatus.bost_Open ? "Open" : "Closed";
                 return HostResult<SalesOrderInfo>.Success(new SalesOrderInfo(
                     order.DocEntry, order.DocNum, order.CardCode, order.DocDueDate,
-                    status, values));
+                    status, values, order.NumAtCard));
             }
             catch (Exception exception) { return HostResult<SalesOrderInfo>.Failure(MapException(exception, "SDK_ORDER_LOOKUP")); }
             finally { ReleaseRcw(lines); ReleaseRcw(order); }
@@ -129,12 +132,20 @@ namespace SapHost.Sdk
                 order = (SAPbobsCOM.Documents)diCompany.GetBusinessObject(SAPbobsCOM.BoObjectTypes.oOrders);
                 order.CardCode = draft.CardCode.Trim();
                 order.DocDueDate = draft.DueDate.Date;
+                if (draft.ExternalReference != null) order.NumAtCard = draft.ExternalReference.Trim();
+                if (draft.PostingDate.HasValue) order.DocDate = draft.PostingDate.Value.Date;
+                if (draft.ShippingAddress != null) order.Address2 = draft.ShippingAddress.Trim();
+                if (draft.Comments != null) order.Comments = draft.Comments.Trim();
                 lines = order.Lines;
                 for (int index = 0; index < draft.Lines.Count; index++)
                 {
                     if (index > 0) lines.Add();
                     lines.ItemCode = draft.Lines[index].ItemCode.Trim();
                     lines.Quantity = draft.Lines[index].Quantity;
+                    if (draft.Lines[index].PriceAfterVat.HasValue)
+                        lines.PriceAfterVAT = draft.Lines[index].PriceAfterVat.Value;
+                    if (draft.Lines[index].WarehouseCode != null)
+                        lines.WarehouseCode = draft.Lines[index].WarehouseCode.Trim();
                 }
                 HostError error = SapWriteError(order.Add(), "SDK_ORDER_CREATE");
                 if (error != null) return HostResult<int>.Failure(error);
@@ -211,16 +222,26 @@ namespace SapHost.Sdk
         {
             if (draft == null || string.IsNullOrWhiteSpace(draft.CardCode) ||
                 draft.CardCode.Trim().Length > 15 || draft.DueDate == default(DateTime) ||
-                draft.Lines == null || draft.Lines.Count == 0 || draft.Lines.Count > 100)
+                draft.Lines == null || draft.Lines.Count == 0 || draft.Lines.Count > 100 ||
+                !ValidOptionalText(draft.ExternalReference, 100) ||
+                !ValidOptionalText(draft.ShippingAddress, 254) ||
+                !ValidOptionalText(draft.Comments, 254))
                 return new HostError(HostErrorCode.InvalidInput, "Enter valid sales order details.", "ORDER_DRAFT_INVALID");
             foreach (SalesOrderLineDraft line in draft.Lines)
             {
                 if (line == null || !ItemCodeValidator.Normalize(line.ItemCode).IsSuccess ||
-                    double.IsNaN(line.Quantity) || double.IsInfinity(line.Quantity) || line.Quantity <= 0)
+                    double.IsNaN(line.Quantity) || double.IsInfinity(line.Quantity) || line.Quantity <= 0 ||
+                    (line.PriceAfterVat.HasValue &&
+                        (double.IsNaN(line.PriceAfterVat.Value) || double.IsInfinity(line.PriceAfterVat.Value) ||
+                         line.PriceAfterVat.Value < 0)) || !ValidOptionalText(line.WarehouseCode, 8))
                     return new HostError(HostErrorCode.InvalidInput, "Enter valid sales order lines.", "ORDER_LINE_INVALID");
             }
             return null;
         }
+
+        private static bool ValidOptionalText(string value, int maximumLength) =>
+            value == null || (value.Trim().Length > 0 && value.Length <= maximumLength &&
+                value.IndexOfAny(new[] { '\r', '\n', '\0' }) < 0);
 
         private HostError SapWriteError(int result, string operation)
         {

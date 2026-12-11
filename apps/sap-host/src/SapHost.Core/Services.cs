@@ -37,6 +37,15 @@ namespace SapHost.Core
             return adapter.GetItem(normalized.Value);
         }
 
+        public HostResult<ItemCatalogPage> ListItems(SessionContext session, string query,
+            string filterBy, string sortBy, bool descending, int page, int pageSize, bool refresh)
+        {
+            HostError sessionError = ValidateSession(session);
+            return sessionError == null
+                ? adapter.ListItems(query, filterBy, sortBy, descending, page, pageSize, refresh)
+                : HostResult<ItemCatalogPage>.Failure(sessionError);
+        }
+
         private HostError ValidateSession(SessionContext session)
         {
             if (lifecycle.State != HostLifecycleState.Connected)

@@ -25,6 +25,19 @@ namespace SapHost.App
             catch (Exception) { return null; }
         }
 
+        public static Phase4LaunchAuthorization FromAssignedPackage(AssignedPackagePolicy policy)
+        {
+            if (policy == null) return null;
+            try
+            {
+                var executable = CompanionExecutablePolicy.ForStagedPackage(
+                    AppDomain.CurrentDomain.BaseDirectory, policy.CompanionSha256);
+                executable.Verify();
+                return new Phase4LaunchAuthorization(executable);
+            }
+            catch (Exception) { return null; }
+        }
+
         public static Phase4LaunchAuthorization Load()
         {
             HostResult<LiveTestAuthorization> live = LiveTestConfigurationLoader.Load();

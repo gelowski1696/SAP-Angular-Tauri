@@ -71,6 +71,9 @@ try {
         'Assets/companion-menu.bmp',
         'companion/sap-b1-companion.exe'
     )
+    if ($null -ne $archive.GetEntry('X64Client/SapHost.AssignedPackage.policy')) {
+        $payload += 'SapHost.AssignedPackage.policy'
+    }
     Assert-TrustedAcl -Path $installed -IsDirectory $true
     foreach ($subdirectory in @('Assets', 'companion')) {
         $path = Join-Path $installed $subdirectory
@@ -111,6 +114,6 @@ foreach ($conflict in @('SapHost.LiveTest.local.config', 'SapHost.Phase3.local.c
 }
 $hostExecutable = Join-Path $installed 'SapHost.App.exe'
 $process = Start-Process -FilePath $hostExecutable -ArgumentList '--verify-package-profile' -Wait -PassThru -WindowStyle Hidden
-if ($process.ExitCode -ne 0) { throw 'The installed host rejected its protected profile or executable pins.' }
+if ($process.ExitCode -ne 0) { throw 'The installed host rejected its package policy or executable pins.' }
 Write-Output 'SAP-installed payload and ACL verification: PASS'
 Write-Output 'SAP COM activation: NOT PERFORMED'

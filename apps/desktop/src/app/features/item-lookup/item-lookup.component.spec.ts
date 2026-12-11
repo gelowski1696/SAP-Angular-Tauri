@@ -32,6 +32,7 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 
 describe('ItemLookupComponent', () => {
   let getItemByCode: ReturnType<typeof vi.fn>;
+  let listItems: ReturnType<typeof vi.fn>;
   let modeGeneration: ReturnType<typeof signal<number>>;
   let connection: WritableSignal<ConnectionStatus | null>;
   let createItem: ReturnType<typeof vi.fn>;
@@ -39,6 +40,7 @@ describe('ItemLookupComponent', () => {
   let component: ItemLookupComponent;
   beforeEach(async () => {
     getItemByCode = vi.fn();
+    listItems = vi.fn().mockResolvedValue({ items: [item], total: 1, page: 1, pageSize: 15 });
     createItem = vi.fn().mockResolvedValue('NEW-1');
     modeGeneration = signal(0);
     connection = signal<ConnectionStatus | null>(null);
@@ -47,7 +49,7 @@ describe('ItemLookupComponent', () => {
       providers: [
         {
           provide: SapClientService,
-          useValue: { getItemByCode, createItem, connection, modeGeneration },
+          useValue: { getItemByCode, listItems, createItem, connection, modeGeneration },
         },
       ],
     }).compileComponents();
@@ -137,15 +139,80 @@ describe('ItemLookupComponent', () => {
     expect(component.item()).toBeNull();
   });
   it('prevents native form navigation when Search is clicked', async () => {
-    getItemByCode.mockResolvedValue(item);
+    connection.set({
+      connected: true,
+      hostConnected: true,
+      authenticated: true,
+      crudAuthorized: false,
+      salesOrderAuthorized: false,
+      salesOrderModifyAuthorized: false,
+      salesOrderReadAuthorized: false,
+      salesOrderCustomerCode: null,
+      salesOrderItemCode: null,
+      mode: 'LIVE',
+      label: 'Connected',
+      uiApiStatus: 'CONNECTED',
+      diApiStatus: 'CONNECTED',
+      sessionState: 'CONNECTED',
+      hostInstance: 'host',
+      sessionGeneration: 1,
+      lastSuccessfulRequestEpochMs: null,
+    });
     fixture.detectChanges();
-    component.itemCode.setValue('ITEM-001');
+    await fixture.whenStable();
+    component.catalogSearch.setValue('ITEM-001');
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
     const event = new Event('submit', { bubbles: true, cancelable: true });
     form.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
     await Promise.resolve();
-    expect(getItemByCode).toHaveBeenCalledWith('ITEM-001');
+    expect(listItems).toHaveBeenCalledWith(
+      expect.objectContaining({
+        query: 'ITEM-001',
+        filterBy: 'all',
+        page: 1,
+        pageSize: 15,
+      }),
+    );
+  });
+  it('sorts and pages the SAP item list', async () => {
+    connection.set({
+      connected: true,
+      hostConnected: true,
+      authenticated: true,
+      crudAuthorized: false,
+      salesOrderAuthorized: false,
+      salesOrderModifyAuthorized: false,
+      salesOrderReadAuthorized: false,
+      salesOrderCustomerCode: null,
+      salesOrderItemCode: null,
+      mode: 'LIVE',
+      label: 'Connected',
+      uiApiStatus: 'CONNECTED',
+      diApiStatus: 'CONNECTED',
+      sessionState: 'CONNECTED',
+      hostInstance: 'host',
+      sessionGeneration: 1,
+      lastSuccessfulRequestEpochMs: null,
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    listItems.mockResolvedValue({ items: [item], total: 31, page: 2, pageSize: 15 });
+    component.sortBy.setValue('code');
+    component.filterBy.setValue('name');
+    component.descending.set(true);
+    await component.loadPage(2);
+    expect(listItems).toHaveBeenLastCalledWith({
+      query: '',
+      filterBy: 'name',
+      sortBy: 'code',
+      descending: true,
+      page: 2,
+      pageSize: 15,
+      refresh: false,
+    });
+    expect(component.firstVisible()).toBe(16);
+    expect(component.pageCount()).toBe(3);
   });
   it('renders item skeleton and live validity fields', async () => {
     const pending = deferred<ItemRecord>();

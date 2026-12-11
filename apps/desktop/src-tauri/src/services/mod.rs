@@ -1,5 +1,7 @@
 use crate::errors::AppError;
 
+pub mod reports;
+
 pub const MAX_ITEM_CODE_LENGTH: usize = 50;
 
 pub fn normalize_item_code(input: &str) -> Result<String, AppError> {

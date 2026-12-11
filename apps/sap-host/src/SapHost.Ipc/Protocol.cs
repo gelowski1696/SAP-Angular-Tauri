@@ -26,6 +26,9 @@ namespace SapHost.Ipc
             "get_connection_status",
             "get_company_info",
             "get_item_by_code",
+            "list_items",
+            "compile_report_query",
+            "execute_report_query",
             "create_item",
             "update_item",
             "remove_item",
@@ -113,12 +116,50 @@ namespace SapHost.Ipc
             Require(payload, required);
         }
 
+        public static void RequirePayloadFieldsWithOptional(
+            IDictionary<string, object> payload, string[] required, params string[] optional)
+        {
+            RejectUnknown(payload, required.Concat(optional));
+            Require(payload, required);
+        }
+
+        public static string PayloadOptionalString(
+            IDictionary<string, object> payload, string name, int maximumLength)
+        {
+            object raw;
+            if (!payload.TryGetValue(name, out raw) || raw == null) return null;
+            return ReadString(payload, name, maximumLength);
+        }
+
+        public static double? PayloadOptionalNumber(IDictionary<string, object> payload, string name)
+        {
+            object raw;
+            if (!payload.TryGetValue(name, out raw) || raw == null) return null;
+            return PayloadNumber(payload, name);
+        }
+
+        public static DateTime? PayloadOptionalDate(IDictionary<string, object> payload, string name)
+        {
+            object raw;
+            if (!payload.TryGetValue(name, out raw) || raw == null) return null;
+            return PayloadDate(payload, name);
+        }
+
         public static string PayloadString(
             IDictionary<string, object> payload,
             string name,
             int maximumLength)
         {
             return ReadString(payload, name, maximumLength);
+        }
+
+        public static string PayloadSearchText(IDictionary<string, object> payload, string name)
+        {
+            object raw;
+            string value = payload.TryGetValue(name, out raw) ? raw as string : null;
+            if (value == null || value.Length > 100 || value.Any(char.IsControl))
+                throw new InvalidDataException("PROTOCOL_SEARCH_INVALID");
+            return value;
         }
 
         public static int PayloadInt32(IDictionary<string, object> payload, string name)

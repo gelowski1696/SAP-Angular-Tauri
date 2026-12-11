@@ -1,42 +1,162 @@
-.lookup-workspace {
-  position: sticky;
-  z-index: 2;
-  top: 0;
-  padding: var(--space-4) 0;
-  border-top: 1px solid var(--border-subtle);
-  border-bottom: 1px solid var(--border-subtle);
+.heading-actions,
+.catalog-controls,
+.catalog-pages {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.catalog-workspace {
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
   background: var(--surface-raised);
 }
 
-.lookup-workspace form {
-  max-width: 720px;
-}
-
-.lookup-workspace label {
-  display: block;
-  margin-bottom: var(--space-2);
-  color: var(--text-default);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.search-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.catalog-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
   gap: var(--space-3);
-  align-items: stretch;
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-#item-code {
-  width: 100%;
+.catalog-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   min-width: 0;
-  height: 40px;
-  border-radius: var(--radius-sm);
-  font: 14px var(--font-mono);
+  width: min(100%, 400px);
 }
 
-#item-code[aria-invalid='true'] {
-  border-color: var(--danger);
+.catalog-search > .pi {
+  color: var(--text-faint);
+}
+
+.catalog-search input {
+  min-width: 0;
+  width: 100%;
+}
+
+.catalog-controls label,
+.catalog-pages label {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.catalog-controls select,
+.catalog-pages select {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  color: var(--text-default);
+  font: inherit;
+}
+
+.catalog-table-wrap {
+  overflow-x: auto;
+}
+
+.catalog-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+
+.catalog-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 10px var(--space-3);
+  border-bottom: 1px solid var(--border-default);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-weight: 600;
+  text-align: left;
+}
+
+.catalog-table th:first-child {
+  width: 32%;
+}
+.catalog-table th:nth-child(2) {
+  width: 18%;
+}
+.catalog-table th:nth-child(3) {
+  width: 10%;
+}
+.catalog-table th:nth-child(4) {
+  width: 14%;
+}
+.catalog-table th:nth-child(5) {
+  width: 16%;
+}
+.catalog-table th:nth-child(6) {
+  width: 10%;
+}
+
+.catalog-table td {
+  height: 46px;
+  padding: 5px var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-default);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.catalog-table tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+.item-link {
+  width: 100%;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.item-link:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.item-code {
+  font: 12px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-cell span + span::before {
+  content: ' · ';
+  color: var(--text-faint);
+}
+
+.catalog-empty {
+  height: 120px !important;
+  color: var(--text-muted) !important;
+  text-align: center;
+}
+
+.catalog-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 48px;
+  padding: 4px var(--space-3);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .result-region {
@@ -163,17 +283,26 @@
 }
 
 @media (max-width: 1100px) {
+  .catalog-search {
+    flex: 1 1 280px;
+  }
   .item-attributes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 520px) {
-  .lookup-workspace {
-    padding: var(--space-3) 0;
+  .catalog-toolbar,
+  .catalog-footer {
+    align-items: stretch;
+    flex-direction: column;
   }
-  .search-row {
-    grid-template-columns: minmax(0, 1fr);
+  .catalog-search {
+    width: 100%;
+  }
+  .catalog-controls,
+  .catalog-pages {
+    justify-content: space-between;
   }
   .item-result header {
     gap: var(--space-3);

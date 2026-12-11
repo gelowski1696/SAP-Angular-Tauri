@@ -8,8 +8,14 @@ import {
 } from '@angular/core';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { normalizeAppError } from '../../core/errors/app-error';
-import { AppError, SalesOrder, SalesOrderLineDraft } from '../../core/models/contracts';
+import {
+  AppError,
+  SalesOrder,
+  SalesOrderDraft,
+  SalesOrderLineDraft,
+} from '../../core/models/contracts';
 import { SapClientService } from '../../core/services/sap-client.service';
+import { parsePosOrderJson } from './pos-order-import';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { SkeletonModule } from 'primeng/skeleton';
@@ -25,6 +31,7 @@ import { TagModule } from 'primeng/tag';
 export class SalesOrdersComponent {
   private readonly sapClient = inject(SapClientService);
   private requestId = 0;
+  private readonly importedReferences = new Set<string>();
   readonly canRead = computed(
     () => this.sapClient.connection?.()?.salesOrderReadAuthorized ?? false,
   );
@@ -62,6 +69,10 @@ export class SalesOrdersComponent {
   readonly error = signal<AppError | null>(null);
   readonly notice = signal<string | null>(null);
   readonly confirmCancel = signal(false);
+  readonly importVisible = signal(false);
+  readonly importJson = new FormControl('', { nonNullable: true });
+  readonly importDraft = signal<SalesOrderDraft | null>(null);
+  readonly importAttempted = signal(false);
 
   constructor() {
     effect(() => {
@@ -84,6 +95,10 @@ export class SalesOrdersComponent {
     this.error.set(null);
     this.notice.set(null);
     this.confirmCancel.set(false);
+    this.importVisible.set(false);
+    this.importJson.reset('');
+    this.importDraft.set(null);
+    this.importAttempted.set(false);
   }
 
   newOrder(): void {
@@ -95,6 +110,28 @@ export class SalesOrdersComponent {
       this.customerCode.setValue(scope.customerCode);
       this.lineItemCode.setValue(scope.itemCode);
       this.lineQuantity.setValue(1);
+    }
+  }
+
+  loadPosOrder(): void {
+    if (!this.canWrite() || this.loading()) return;
+    try {
+      const draft = parsePosOrderJson(this.importJson.value);
+      if (this.importedReferences.has(draft.externalReference!)) {
+        throw new Error('This POS reference was already imported in this companion session.');
+      }
+      this.newOrder();
+      this.importDraft.set(draft);
+      this.customerCode.setValue(draft.cardCode);
+      this.dueDate.setValue(draft.dueDate);
+      this.lines.set(draft.lines);
+      this.importVisible.set(false);
+      this.error.set(null);
+    } catch (error) {
+      this.error.set({
+        code: 'INVALID_INPUT',
+        message: error instanceof Error ? error.message : 'Invalid POS order.',
+      });
     }
   }
 
@@ -123,7 +160,7 @@ export class SalesOrdersComponent {
 
   addLine(event?: Event): void {
     event?.preventDefault();
-    if (!this.canWrite() || !this.creating() || this.loading()) return;
+    if (!this.canWrite() || !this.creating() || this.loading() || this.importDraft()) return;
     const itemCode = this.lineItemCode.value.trim();
     const quantity = Number(this.lineQuantity.value);
     const scope = this.testScope();
@@ -156,12 +193,12 @@ export class SalesOrdersComponent {
   }
 
   removeLine(index: number): void {
-    if (!this.canWrite() || !this.creating() || this.loading()) return;
+    if (!this.canWrite() || !this.creating() || this.loading() || this.importDraft()) return;
     this.lines.update((rows) => rows.filter((_, rowIndex) => rowIndex !== index));
   }
 
   async saveNew(): Promise<void> {
-    if (!this.canWrite() || !this.creating() || this.loading()) return;
+    if (!this.canWrite() || !this.creating() || this.loading() || this.importAttempted()) return;
     const cardCode = this.customerCode.value.trim();
     const dueDate = this.dueDate.value;
     if (
@@ -182,11 +219,18 @@ export class SalesOrdersComponent {
     this.loading.set(true);
     this.error.set(null);
     try {
-      const entry = await this.sapClient.createSalesOrder({
-        cardCode,
-        dueDate,
-        lines: this.lines(),
-      });
+      const imported = this.importDraft();
+      if (imported) {
+        this.importAttempted.set(true);
+        this.importedReferences.add(imported.externalReference!);
+      }
+      const entry = await this.sapClient.createSalesOrder(
+        imported ?? {
+          cardCode,
+          dueDate,
+          lines: this.lines(),
+        },
+      );
       if (!this.current(currentRequest, generation)) return;
       const order = await this.sapClient.getSalesOrder(entry);
       if (this.current(currentRequest, generation)) {
@@ -256,6 +300,8 @@ export class SalesOrdersComponent {
   }
 
   private showOrder(order: SalesOrder): void {
+    this.importDraft.set(null);
+    this.importAttempted.set(false);
     this.order.set(order);
     this.docEntry.setValue(order.docEntry);
     this.customerCode.setValue(order.cardCode);

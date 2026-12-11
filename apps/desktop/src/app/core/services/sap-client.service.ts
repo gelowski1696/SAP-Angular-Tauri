@@ -9,7 +9,13 @@ import {
   Diagnostics,
   ItemLookupRequest,
   ItemRecord,
+  ItemCatalogPage,
+  ItemCatalogRequest,
   ItemDraft,
+  ReportDefinition,
+  ReportQueryPlan,
+  CompiledReportQuery,
+  ReportQueryPage,
   SalesOrder,
   SalesOrderDraft,
   OrderKeyRequest,
@@ -21,6 +27,12 @@ export const TAURI_COMMANDS = {
   connectionStatus: 'get_connection_status',
   companyInfo: 'get_company_info',
   itemByCode: 'get_item_by_code',
+  listItems: 'list_items',
+  compileReportQuery: 'compile_report_query',
+  executeReportQuery: 'execute_report_query',
+  listReportDefinitions: 'list_report_definitions',
+  saveReportDefinition: 'save_report_definition',
+  deleteReportDefinition: 'delete_report_definition',
   createItem: 'create_item',
   updateItem: 'update_item',
   removeItem: 'remove_item',
@@ -43,11 +55,37 @@ export class SapClientService {
     return this.call<ConnectionStatus>(TAURI_COMMANDS.connectionStatus);
   }
   getCompanyInfo(): Promise<CompanyInfo> {
-    return this.call<CompanyInfo>(TAURI_COMMANDS.companyInfo);
+    return this.readWithBusyRetry<CompanyInfo>(TAURI_COMMANDS.companyInfo, {});
   }
   getItemByCode(itemCode: string): Promise<ItemRecord> {
     const request: ItemLookupRequest = { itemCode };
     return this.readWithBusyRetry<ItemRecord>(TAURI_COMMANDS.itemByCode, { request });
+  }
+  listItems(request: ItemCatalogRequest): Promise<ItemCatalogPage> {
+    return this.readWithBusyRetry<ItemCatalogPage>(TAURI_COMMANDS.listItems, { request });
+  }
+  compileReportQuery(plan: ReportQueryPlan): Promise<CompiledReportQuery> {
+    return this.readWithBusyRetry<CompiledReportQuery>(TAURI_COMMANDS.compileReportQuery, { plan });
+  }
+  executeReportQuery(
+    plan: ReportQueryPlan,
+    page: number,
+    pageSize: 15 | 30,
+  ): Promise<ReportQueryPage> {
+    return this.readWithBusyRetry<ReportQueryPage>(TAURI_COMMANDS.executeReportQuery, {
+      plan,
+      page,
+      pageSize,
+    });
+  }
+  listReportDefinitions(): Promise<ReportDefinition[]> {
+    return this.readWithBusyRetry<ReportDefinition[]>(TAURI_COMMANDS.listReportDefinitions, {});
+  }
+  saveReportDefinition(definition: ReportDefinition): Promise<ReportDefinition> {
+    return this.call<ReportDefinition>(TAURI_COMMANDS.saveReportDefinition, { definition });
+  }
+  deleteReportDefinition(id: string): Promise<boolean> {
+    return this.call<boolean>(TAURI_COMMANDS.deleteReportDefinition, { request: { id } });
   }
   createItem(request: ItemDraft): Promise<string> {
     return this.call<string>(TAURI_COMMANDS.createItem, { request });

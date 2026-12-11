@@ -20,15 +20,53 @@ describe('App', () => {
     fixture.destroy();
   });
 
-  it('switches between light and dark themes', async () => {
+  it('selects a theme from the header menu and saves it', async () => {
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [provideRouter([])],
     }).compileComponents();
     const fixture = TestBed.createComponent(App);
-    fixture.componentInstance.toggleTheme();
+    fixture.detectChanges();
+    const menu = (fixture.nativeElement as HTMLElement).querySelector<HTMLDetailsElement>(
+      '.theme-menu',
+    )!;
+    menu.open = true;
+    fixture.componentInstance.selectTheme('dark');
     expect(fixture.componentInstance.theme()).toBe('dark');
     expect(document.documentElement.dataset['theme']).toBe('dark');
+    expect(window.localStorage.getItem('sap-b1-companion.theme')).toBe('dark');
+    expect(menu.open).toBe(false);
+    menu.open = true;
+    fixture.componentInstance.selectPalette('ocean');
+    expect(fixture.componentInstance.palette()).toBe('ocean');
+    expect(document.documentElement.dataset['palette']).toBe('ocean');
+    expect(menu.open).toBe(false);
+    fixture.componentInstance.selectTheme('system');
+    fixture.componentInstance.selectPalette('violet');
+    fixture.destroy();
+  });
+
+  it('collapses and expands the sidebar without hiding navigation from assistive technology', async () => {
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [provideRouter([])],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const toggle = element.querySelector<HTMLButtonElement>('.sidebar-toggle')!;
+    expect(toggle.getAttribute('aria-label')).toBe('Collapse sidebar');
+    toggle.click();
+    fixture.detectChanges();
+    expect(element.querySelector('.app-shell')?.classList.contains('sidebar-collapsed')).toBe(true);
+    expect(toggle.getAttribute('aria-label')).toBe('Expand sidebar');
+    expect(element.querySelector('a[aria-label="Items"]')).not.toBeNull();
+    toggle.click();
+    fixture.detectChanges();
+    expect(element.querySelector('.app-shell')?.classList.contains('sidebar-collapsed')).toBe(
+      false,
+    );
+    fixture.destroy();
   });
 
   it('invalidates live item and dashboard generations after host loss', async () => {

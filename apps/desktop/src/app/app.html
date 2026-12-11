@@ -1,9 +1,91 @@
-<div class="app-shell">
+<div class="app-shell" [class.sidebar-collapsed]="sidebarCollapsed()">
   <a class="skip-link" href="#main-content">Skip to content</a>
+  <aside class="side-nav" aria-label="Primary navigation">
+    <div class="nav-heading">
+      <a class="brand" routerLink="/dashboard" aria-label="SAP B1 Companion home">
+        <span class="brand-mark" aria-hidden="true">B1</span>
+        <span class="brand-name"><strong>SAP B1</strong><small>Companion</small></span>
+      </a>
+      <button
+        type="button"
+        class="sidebar-toggle"
+        (click)="toggleSidebar()"
+        [attr.aria-label]="sidebarCollapsed() ? 'Expand sidebar' : 'Collapse sidebar'"
+        [attr.aria-pressed]="sidebarCollapsed()"
+        [title]="sidebarCollapsed() ? 'Expand sidebar' : 'Collapse sidebar'"
+      >
+        <i
+          [class]="sidebarCollapsed() ? 'pi pi-angle-double-right' : 'pi pi-angle-double-left'"
+          aria-hidden="true"
+        ></i>
+      </button>
+    </div>
+    <div class="nav-main" id="sidebar-links">
+      <span class="nav-caption">WORKSPACE</span>
+      <nav aria-label="Workspace">
+        <a
+          routerLink="/dashboard"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+          title="Overview"
+          aria-label="Overview"
+          ><i class="pi pi-home" aria-hidden="true"></i><span>Overview</span></a
+        >
+        <a
+          routerLink="/items"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+          title="Items"
+          aria-label="Items"
+          ><i class="pi pi-box" aria-hidden="true"></i><span>Items</span></a
+        >
+        <a
+          routerLink="/sales-orders"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+          title="Sales orders"
+          aria-label="Sales orders"
+          ><i class="pi pi-file-edit" aria-hidden="true"></i><span>Sales orders</span></a
+        >
+        <a
+          routerLink="/reports"
+          routerLinkActive="active"
+          ariaCurrentWhenActive="page"
+          title="Reports"
+          aria-label="Reports"
+          ><i class="pi pi-chart-bar" aria-hidden="true"></i><span>Reports</span></a
+        >
+      </nav>
+    </div>
+    <div class="nav-bottom">
+      <a
+        routerLink="/diagnostics"
+        routerLinkActive="active"
+        ariaCurrentWhenActive="page"
+        title="Diagnostics"
+        aria-label="Diagnostics"
+        ><i class="pi pi-cog" aria-hidden="true"></i><span>Diagnostics</span></a
+      >
+      <div class="nav-context">
+        <span
+          class="session-indicator"
+          [class.online]="connection()?.connected"
+          aria-hidden="true"
+        ></span>
+        <span class="session-copy"
+          ><small>SAP session</small
+          ><strong>{{ connection()?.sessionState ?? 'Checking host' }}</strong></span
+        >
+        @if (modeError(); as error) {
+          <span class="mode-error">{{ error.code }}</span>
+        }
+      </div>
+    </div>
+  </aside>
+
   <header class="app-header">
-    <a class="brand" routerLink="/dashboard" aria-label="SAP B1 Companion home">
-      <span class="brand-mark" aria-hidden="true">B1</span>
-      <strong>SAP B1 Companion</strong>
+    <a class="header-search" routerLink="/items" aria-label="Browse and search SAP items">
+      <i class="pi pi-search" aria-hidden="true"></i><span>Browse and search SAP items</span>
     </a>
     <div class="header-actions">
       <p-tag
@@ -11,39 +93,83 @@
         [severity]="connection()?.connected ? 'success' : 'warn'"
         data-testid="connection-status"
       />
-      <p-button
-        [icon]="theme() === 'light' ? 'pi pi-moon' : 'pi pi-sun'"
-        [text]="true"
-        [rounded]="true"
-        (onClick)="toggleTheme()"
-        [ariaLabel]="themeLabel()"
-      />
+      <span class="header-divider" aria-hidden="true"></span>
+      <details #themeMenu class="theme-menu" (keydown.escape)="themeMenu.open = false">
+        <summary
+          [attr.aria-label]="'Appearance: ' + palette() + ' theme, ' + themePreference() + ' mode'"
+          title="Appearance"
+        >
+          <i class="pi pi-palette" aria-hidden="true"></i>
+          <span>Theme</span>
+          <i class="pi pi-angle-down theme-chevron" aria-hidden="true"></i>
+        </summary>
+        <div class="theme-options" aria-label="Appearance settings">
+          <span class="theme-options-title">Color theme</span>
+          <button
+            type="button"
+            [attr.aria-pressed]="palette() === 'violet'"
+            (click)="selectPalette('violet')"
+          >
+            <span class="theme-swatch violet" aria-hidden="true"></span><span>Violet</span>
+            @if (palette() === 'violet') {
+              <i class="pi pi-check theme-check" aria-hidden="true"></i>
+            }
+          </button>
+          <button
+            type="button"
+            [attr.aria-pressed]="palette() === 'ocean'"
+            (click)="selectPalette('ocean')"
+          >
+            <span class="theme-swatch ocean" aria-hidden="true"></span><span>Ocean</span>
+            @if (palette() === 'ocean') {
+              <i class="pi pi-check theme-check" aria-hidden="true"></i>
+            }
+          </button>
+          <button
+            type="button"
+            [attr.aria-pressed]="palette() === 'graphite'"
+            (click)="selectPalette('graphite')"
+          >
+            <span class="theme-swatch graphite" aria-hidden="true"></span><span>Graphite</span>
+            @if (palette() === 'graphite') {
+              <i class="pi pi-check theme-check" aria-hidden="true"></i>
+            }
+          </button>
+          <span class="theme-options-title theme-options-divider">Display mode</span>
+          <button
+            type="button"
+            [attr.aria-pressed]="themePreference() === 'system'"
+            (click)="selectTheme('system')"
+          >
+            <i class="pi pi-desktop" aria-hidden="true"></i><span>System</span>
+            @if (themePreference() === 'system') {
+              <i class="pi pi-check theme-check" aria-hidden="true"></i>
+            }
+          </button>
+          <button
+            type="button"
+            [attr.aria-pressed]="themePreference() === 'light'"
+            (click)="selectTheme('light')"
+          >
+            <i class="pi pi-sun" aria-hidden="true"></i><span>Light</span>
+            @if (themePreference() === 'light') {
+              <i class="pi pi-check theme-check" aria-hidden="true"></i>
+            }
+          </button>
+          <button
+            type="button"
+            [attr.aria-pressed]="themePreference() === 'dark'"
+            (click)="selectTheme('dark')"
+          >
+            <i class="pi pi-moon" aria-hidden="true"></i><span>Dark</span>
+            @if (themePreference() === 'dark') {
+              <i class="pi pi-check theme-check" aria-hidden="true"></i>
+            }
+          </button>
+        </div>
+      </details>
     </div>
   </header>
-
-  <aside class="side-nav" aria-label="Primary navigation">
-    <nav>
-      <a routerLink="/dashboard" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><i class="pi pi-home" aria-hidden="true"></i><span>Overview</span></a
-      >
-      <a routerLink="/items" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><i class="pi pi-box" aria-hidden="true"></i><span>Items</span></a
-      >
-      <a routerLink="/sales-orders" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><i class="pi pi-file-edit" aria-hidden="true"></i><span>Sales orders</span></a
-      >
-      <a routerLink="/diagnostics" routerLinkActive="active" ariaCurrentWhenActive="page"
-        ><i class="pi pi-heart" aria-hidden="true"></i><span>Diagnostics</span></a
-      >
-    </nav>
-    <div class="nav-context">
-      <span class="eyebrow">Session</span>
-      <strong>{{ connection()?.sessionState ?? 'Checking host' }}</strong>
-      @if (modeError(); as error) {
-        <span class="mode-error">{{ error.code }}</span>
-      }
-    </div>
-  </aside>
 
   <main class="workspace" id="main-content" tabindex="-1"><router-outlet /></main>
 

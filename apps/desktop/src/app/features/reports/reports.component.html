@@ -1,0 +1,671 @@
+<section class="page reports-page" aria-labelledby="reports-title">
+  <div class="page-heading">
+    <div>
+      <h1 id="reports-title">Reports</h1>
+      <p>Saved item views for the current SAP company</p>
+    </div>
+    <div class="heading-actions">
+      <p-button
+        label="New item view"
+        [outlined]="true"
+        [disabled]="!connected()"
+        (onClick)="newReport()"
+      />
+      <p-button
+        label="New query"
+        icon="pi pi-plus"
+        [disabled]="!connected()"
+        (onClick)="newQueryReport()"
+      />
+    </div>
+  </div>
+
+  @if (error(); as problem) {
+    <div class="state-panel error" role="alert">
+      <span class="state-code">{{ problem.code }}</span>
+      <strong>Report unavailable</strong><span>{{ problem.message }}</span>
+    </div>
+  }
+  @if (notice()) {
+    <p class="report-notice" role="status">{{ notice() }}</p>
+  }
+
+  <div class="reports-layout">
+    <section
+      class="report-library"
+      [class.expanded]="libraryExpanded()"
+      aria-labelledby="library-title"
+    >
+      <div class="section-heading">
+        <h2 id="library-title">Library</h2>
+        <span>{{ library().length }} saved</span>
+        <button
+          type="button"
+          class="library-expand"
+          [attr.aria-expanded]="libraryExpanded()"
+          aria-controls="saved-report-list"
+          [attr.aria-label]="
+            libraryExpanded() ? 'Collapse report library' : 'Expand report library'
+          "
+          (click)="libraryExpanded.update(value => !value)"
+        >
+          <i
+            [class]="libraryExpanded() ? 'pi pi-angle-up' : 'pi pi-angle-down'"
+            aria-hidden="true"
+          ></i>
+        </button>
+        <button
+          type="button"
+          class="library-refresh"
+          title="Refresh library"
+          aria-label="Refresh report library"
+          [disabled]="!connected()"
+          (click)="loadLibrary()"
+        >
+          <i class="pi pi-refresh" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="library-list" id="saved-report-list">
+        @for (report of library(); track report.id) {
+          <div class="library-row" [class.selected]="draft().id === report.id">
+            <button
+              type="button"
+              class="library-open"
+              (click)="openReport(report)"
+              [attr.aria-label]="'Open ' + report.title"
+            >
+              <strong>{{ report.title }}</strong>
+              <small
+                >{{ report.queryPlan ? 'Query' : 'Items' }} ·
+                {{ report.modifiedAtEpochMs | date: 'mediumDate' }}</small
+              >
+            </button>
+            <div class="library-actions">
+              <button
+                type="button"
+                title="Duplicate report"
+                [attr.aria-label]="'Duplicate ' + report.title"
+                (click)="duplicateReport(report)"
+              >
+                <i class="pi pi-copy" aria-hidden="true"></i>
+              </button>
+              <button
+                type="button"
+                [title]="deletePending() === report.id ? 'Confirm delete' : 'Delete report'"
+                [attr.aria-label]="
+                  deletePending() === report.id
+                    ? 'Confirm delete ' + report.title
+                    : 'Delete ' + report.title
+                "
+                [class.pending-delete]="deletePending() === report.id"
+                (click)="deleteReport(report)"
+              >
+                <i class="pi pi-trash" aria-hidden="true"></i>
+              </button>
+            </div>
+          </div>
+        } @empty {
+          <p class="library-empty">No saved reports yet.</p>
+        }
+      </div>
+      <p class="library-footnote">
+        Definitions contain fields and filters only. SAP rows are not saved.
+      </p>
+    </section>
+
+    <section class="report-editor" aria-labelledby="editor-title">
+      <div class="editor-header">
+        <div>
+          <span class="eyebrow">{{
+            draft().queryPlan ? 'ITEMS · QUERY BUILDER' : 'ITEMS · DATA REPORT'
+          }}</span>
+          <h2 id="editor-title">{{ draft().title || 'Untitled report' }}</h2>
+        </div>
+        <span class="source-label">SAP DI API</span>
+      </div>
+
+      <div class="editor-grid">
+        @if (draft().queryPlan; as plan) {
+          <div class="report-controls query-controls">
+            <div class="control-group">
+              <label for="query-title">Report name</label>
+              <input
+                id="query-title"
+                type="text"
+                maxlength="80"
+                autocomplete="off"
+                [ngModel]="draft().title"
+                (ngModelChange)="changeTitle($event)"
+              />
+            </div>
+            <div class="control-group">
+              <label>Source</label>
+              <div class="query-source">Item master <span>OITM</span></div>
+            </div>
+            <fieldset class="field-list">
+              <legend>Fields</legend>
+              @for (field of queryFields; track field.id) {
+                <label class="field-choice">
+                  <input
+                    type="checkbox"
+                    [checked]="plan.columns.includes(field.id)"
+                    [disabled]="plan.groupBy.length > 0"
+                    (change)="toggleQueryField(field.id)"
+                  />
+                  <span>{{ field.label }}</span>
+                </label>
+              }
+            </fieldset>
+            @if (!plan.groupBy.length) {
+              <div class="selected-fields">
+                <span class="field-subhead">Column order</span>
+                @for (field of plan.columns; track field) {
+                  <div class="selected-field">
+                    <span>{{ queryFieldLabel(field) }}</span>
+                    <div>
+                      <button
+                        type="button"
+                        [attr.aria-label]="'Move ' + queryFieldLabel(field) + ' up'"
+                        [disabled]="$index === 0"
+                        (click)="moveQueryField(field, -1)"
+                      >
+                        <i class="pi pi-angle-up" aria-hidden="true"></i>
+                      </button>
+                      <button
+                        type="button"
+                        [attr.aria-label]="'Move ' + queryFieldLabel(field) + ' down'"
+                        [disabled]="$index === plan.columns.length - 1"
+                        (click)="moveQueryField(field, 1)"
+                      >
+                        <i class="pi pi-angle-down" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+            <div class="query-relationship">
+              <span>Relationship</span>
+              <strong>Item Master</strong>
+              <i class="pi pi-arrow-right" aria-hidden="true"></i>
+              <strong [class.join-active]="plan.joins.includes('itemGroup')">Item Groups</strong>
+              <small>{{
+                plan.joins.length ? 'Joined by item group code' : 'Added when group name is used'
+              }}</small>
+            </div>
+          </div>
+          <div class="preview-region query-workspace">
+            <div class="preview-heading">
+              <div>
+                <h3>Query rules</h3>
+                <small>Registered SAP fields and joins only.</small>
+              </div>
+            </div>
+            <div class="query-rule-body">
+              <div class="query-rule-heading">
+                <h4>Filters</h4>
+                <button
+                  type="button"
+                  [disabled]="plan.filters.length >= 6"
+                  (click)="addQueryFilter()"
+                >
+                  Add filter
+                </button>
+              </div>
+              @for (filter of plan.filters; track $index) {
+                <div class="query-filter-row">
+                  <select
+                    [attr.aria-label]="'Filter ' + ($index + 1) + ' field'"
+                    [ngModel]="filter.fieldId"
+                    (ngModelChange)="updateQueryFilter($index, { fieldId: $event })"
+                  >
+                    @for (field of queryFields; track field.id) {
+                      <option [value]="field.id">{{ field.label }}</option>
+                    }
+                  </select>
+                  <select
+                    [attr.aria-label]="'Filter ' + ($index + 1) + ' comparison'"
+                    [ngModel]="filter.comparison"
+                    (ngModelChange)="updateQueryFilter($index, { comparison: $event })"
+                  >
+                    <option value="eq">equals</option>
+                    @if (queryFieldKind(filter.fieldId) === 'number') {
+                      <option value="gte">at least</option>
+                      <option value="lte">at most</option>
+                    }
+                  </select>
+                  @if (queryFieldKind(filter.fieldId) === 'boolean') {
+                    <select
+                      [attr.aria-label]="'Filter ' + ($index + 1) + ' value'"
+                      [ngModel]="filter.value"
+                      (ngModelChange)="updateQueryFilter($index, { value: $event })"
+                    >
+                      <option value="">Choose</option>
+                      <option value="yes">Yes</option>
+                      <option value="no">No</option>
+                    </select>
+                  } @else {
+                    <input
+                      [attr.aria-label]="'Filter ' + ($index + 1) + ' value'"
+                      type="text"
+                      maxlength="100"
+                      [ngModel]="filter.value"
+                      (ngModelChange)="updateQueryFilter($index, { value: $event })"
+                    />
+                  }
+                  <button
+                    type="button"
+                    class="query-remove"
+                    [attr.aria-label]="'Remove filter ' + ($index + 1)"
+                    (click)="removeQueryFilter($index)"
+                  >
+                    <i class="pi pi-times" aria-hidden="true"></i>
+                  </button>
+                </div>
+              } @empty {
+                <p class="query-empty">All items in the selected source.</p>
+              }
+              <div class="query-options">
+                <label
+                  >Group by
+                  <select [ngModel]="plan.groupBy[0] || ''" (ngModelChange)="setQueryGroup($event)">
+                    <option value="">None</option>
+                    @for (field of queryFields; track field.id) {
+                      <option [value]="field.id">{{ field.label }}</option>
+                    }
+                  </select>
+                </label>
+                <label
+                  >Sort by
+                  <select [ngModel]="plan.sortBy" (ngModelChange)="setQuerySort($event)">
+                    @for (field of plan.columns; track field) {
+                      <option [value]="field">{{ queryFieldLabel(field) }}</option>
+                    }
+                    @if (plan.includeCount) {
+                      <option value="rowCount">Row count</option>
+                    }
+                    @if (plan.includeOnHandSum) {
+                      <option value="onHandTotal">On-hand total</option>
+                    }
+                  </select>
+                </label>
+                <button type="button" class="direction-control" (click)="toggleQueryDirection()">
+                  {{ plan.descending ? 'Descending' : 'Ascending' }}
+                </button>
+                <label
+                  >Rows per page
+                  <select
+                    [ngModel]="draft().pageSize"
+                    (ngModelChange)="changePageSize(+$event === 30 ? 30 : 15)"
+                  >
+                    <option [ngValue]="15">15</option>
+                    <option [ngValue]="30">30</option>
+                  </select>
+                </label>
+              </div>
+              @if (plan.groupBy.length) {
+                <label class="query-total"
+                  ><input
+                    type="checkbox"
+                    [checked]="plan.includeOnHandSum"
+                    (change)="toggleOnHandSum()"
+                  />
+                  Sum on-hand quantity</label
+                >
+                <p class="query-note">Groups include a row count.</p>
+              }
+              <div class="query-sql-heading">
+                <h4>Results</h4>
+                @if (queryPreview(); as result) {
+                  <span
+                    >{{ result.total }} rows · {{ result.durationMs }} ms · {{ company() }}</span
+                  >
+                } @else {
+                  <span>Current SAP company</span>
+                }
+              </div>
+              <div class="report-table-wrap" [attr.aria-busy]="busy()">
+                <table class="report-table query-result-table">
+                  <thead>
+                    <tr>
+                      @for (field of queryDisplayFields(); track field) {
+                        <th scope="col" [class.numeric-cell]="isQueryNumeric(field)">
+                          {{ queryFieldLabel(field) }}
+                        </th>
+                      }
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @if (busy() && !queryPreview()) {
+                      @for (row of [1, 2, 3]; track row) {
+                        <tr>
+                          <td [attr.colspan]="queryDisplayFields().length">
+                            <p-skeleton width="100%" height="1.2rem" />
+                          </td>
+                        </tr>
+                      }
+                    } @else if (queryPreview(); as result) {
+                      @for (row of result.rows; track $index) {
+                        <tr>
+                          @for (field of result.fields; track field) {
+                            <td [class.numeric-cell]="isQueryNumeric(field)">
+                              {{ queryCell(row[$index], field) }}
+                            </td>
+                          }
+                        </tr>
+                      } @empty {
+                        <tr>
+                          <td [attr.colspan]="queryDisplayFields().length" class="preview-empty">
+                            No matching rows.
+                          </td>
+                        </tr>
+                      }
+                    } @else {
+                      <tr>
+                        <td [attr.colspan]="queryDisplayFields().length" class="preview-empty">
+                          {{
+                            queryReadAuthorized()
+                              ? 'Run the report to load SAP rows.'
+                              : 'Report reads are unavailable for this host.'
+                          }}
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              @if (queryPreview(); as result) {
+                <div class="preview-footer">
+                  <span
+                    >{{ result.total ? (result.page - 1) * result.pageSize + 1 : 0 }}–{{
+                      result.total < result.page * result.pageSize
+                        ? result.total
+                        : result.page * result.pageSize
+                    }}
+                    of {{ result.total }}</span
+                  >
+                  <div class="page-controls">
+                    <button
+                      type="button"
+                      aria-label="Previous query page"
+                      [disabled]="busy() || result.page <= 1"
+                      (click)="runQuery(result.page - 1)"
+                    >
+                      <i class="pi pi-chevron-left" aria-hidden="true"></i>
+                    </button>
+                    <span>{{ result.page }} / {{ queryPageCount() }}</span>
+                    <button
+                      type="button"
+                      aria-label="Next query page"
+                      [disabled]="busy() || result.page >= queryPageCount()"
+                      (click)="runQuery(result.page + 1)"
+                    >
+                      <i class="pi pi-chevron-right" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                </div>
+              }
+              <div class="query-sql-heading">
+                <h4>Generated SQL</h4>
+                <span>Read-only · host compiled</span>
+              </div>
+              @if (compiled(); as query) {
+                <pre class="query-sql">{{ query.sql }}</pre>
+              } @else {
+                <p class="query-empty">Check the query to see host-generated SQL.</p>
+              }
+              <p class="query-note">
+                A five-second deadline limits waiting in the companion. A SAP query already running
+                may finish later.
+              </p>
+            </div>
+          </div>
+        } @else {
+          <div class="report-controls">
+            <div class="control-group">
+              <label for="report-title">Report name</label>
+              <input
+                id="report-title"
+                type="text"
+                maxlength="80"
+                autocomplete="off"
+                [ngModel]="draft().title"
+                (ngModelChange)="changeTitle($event)"
+              />
+            </div>
+            <div class="control-group">
+              <label for="report-query">Find items</label>
+              <input
+                id="report-query"
+                type="search"
+                maxlength="100"
+                autocomplete="off"
+                placeholder="Item code or name"
+                [ngModel]="draft().query"
+                (ngModelChange)="changeQuery($event)"
+                (keydown.enter)="run()"
+              />
+            </div>
+            <div class="control-row">
+              <div class="control-group">
+                <label for="report-filter">Match</label>
+                <select
+                  id="report-filter"
+                  [ngModel]="draft().filterBy"
+                  (ngModelChange)="changeFilter($event)"
+                >
+                  <option value="all">Both</option>
+                  <option value="code">Code</option>
+                  <option value="name">Name</option>
+                </select>
+              </div>
+              <div class="control-group">
+                <label for="report-sort">Sort</label>
+                <select
+                  id="report-sort"
+                  [ngModel]="draft().sortBy"
+                  (ngModelChange)="changeSort($event)"
+                >
+                  <option value="name">Name</option>
+                  <option value="code">Code</option>
+                </select>
+              </div>
+            </div>
+            <div class="control-row small-controls">
+              <button
+                type="button"
+                class="direction-control"
+                (click)="toggleDirection()"
+                [attr.aria-label]="draft().descending ? 'Sort descending' : 'Sort ascending'"
+              >
+                <i class="pi pi-sort-alt" aria-hidden="true"></i>
+                {{ draft().descending ? 'Descending' : 'Ascending' }}
+              </button>
+              <label class="rows-control" for="report-page-size"
+                >Rows
+                <select
+                  id="report-page-size"
+                  [ngModel]="draft().pageSize"
+                  (ngModelChange)="changePageSize(+$event === 30 ? 30 : 15)"
+                >
+                  <option [ngValue]="15">15</option>
+                  <option [ngValue]="30">30</option>
+                </select>
+              </label>
+            </div>
+            <fieldset class="field-list">
+              <legend>Columns</legend>
+              @for (field of fields; track field.id) {
+                <label class="field-choice">
+                  <input
+                    type="checkbox"
+                    [checked]="draft().columns.includes(field.id)"
+                    (change)="toggleField(field.id)"
+                  />
+                  <span>{{ field.label }}</span>
+                </label>
+              }
+            </fieldset>
+            <div class="selected-fields">
+              <span class="field-subhead">Display order</span>
+              @for (field of draft().columns; track field) {
+                <div class="selected-field">
+                  <span>{{ fieldLabel(field) }}</span>
+                  <div>
+                    <button
+                      type="button"
+                      [attr.aria-label]="'Move ' + fieldLabel(field) + ' up'"
+                      [disabled]="$index === 0"
+                      (click)="moveField(field, -1)"
+                    >
+                      <i class="pi pi-angle-up" aria-hidden="true"></i>
+                    </button>
+                    <button
+                      type="button"
+                      [attr.aria-label]="'Move ' + fieldLabel(field) + ' down'"
+                      [disabled]="$index === draft().columns.length - 1"
+                      (click)="moveField(field, 1)"
+                    >
+                      <i class="pi pi-angle-down" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="preview-region">
+            <div class="preview-heading">
+              <div>
+                <h3>Preview</h3>
+                <small>Filters and sorting run in the SAP host before paging.</small>
+              </div>
+              @if (preview(); as page) {
+                <span
+                  >{{ company() }} · {{ page.total }} rows · Refreshed
+                  {{ refreshedAt() | date: 'shortTime' }}</span
+                >
+              }
+            </div>
+            <div class="report-table-wrap" [attr.aria-busy]="busy()">
+              <table class="report-table">
+                <thead>
+                  <tr>
+                    @for (field of draft().columns; track field) {
+                      <th scope="col">{{ fieldLabel(field) }}</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @if (busy() && !preview()) {
+                    @for (row of [1, 2, 3, 4, 5]; track row) {
+                      <tr>
+                        <td [attr.colspan]="draft().columns.length">
+                          <p-skeleton width="100%" height="1.4rem" />
+                        </td>
+                      </tr>
+                    }
+                  } @else if (preview(); as page) {
+                    @for (row of page.items; track row.itemCode) {
+                      <tr>
+                        @for (field of draft().columns; track field) {
+                          <td [class.code-cell]="field === 'itemCode'">{{ cell(row, field) }}</td>
+                        }
+                      </tr>
+                    } @empty {
+                      <tr>
+                        <td [attr.colspan]="draft().columns.length" class="preview-empty">
+                          No matching items.
+                        </td>
+                      </tr>
+                    }
+                  } @else {
+                    <tr>
+                      <td [attr.colspan]="draft().columns.length" class="preview-empty">
+                        {{
+                          connected()
+                            ? 'Run the report to load SAP items.'
+                            : 'Connect to SAP to run this report.'
+                        }}
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (preview(); as page) {
+              <div class="preview-footer">
+                <span
+                  >{{ page.total ? (page.page - 1) * page.pageSize + 1 : 0 }}–{{
+                    page.total < page.page * page.pageSize ? page.total : page.page * page.pageSize
+                  }}
+                  of {{ page.total }}</span
+                >
+                <div class="page-controls">
+                  <button
+                    type="button"
+                    aria-label="Previous report page"
+                    [disabled]="busy() || page.page <= 1"
+                    (click)="run(page.page - 1)"
+                  >
+                    <i class="pi pi-chevron-left" aria-hidden="true"></i>
+                  </button>
+                  <span>{{ page.page }} / {{ pageCount() }}</span>
+                  <button
+                    type="button"
+                    aria-label="Next report page"
+                    [disabled]="busy() || page.page >= pageCount()"
+                    (click)="run(page.page + 1)"
+                  >
+                    <i class="pi pi-chevron-right" aria-hidden="true"></i>
+                  </button>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </div>
+      <div class="report-actions">
+        <span>{{ company() || 'Current SAP company' }} · read only</span>
+        <div>
+          <p-button
+            label="Save"
+            icon="pi pi-save"
+            [outlined]="true"
+            [disabled]="!connected() || busy()"
+            (onClick)="save()"
+          />
+          <p-button
+            label="Export CSV"
+            icon="pi pi-download"
+            [outlined]="true"
+            [disabled]="!!draft().queryPlan || !preview() || busy()"
+            (onClick)="exportCsv()"
+          />
+          @if (draft().queryPlan) {
+            <p-button
+              label="Check SQL"
+              icon="pi pi-check"
+              [outlined]="true"
+              [disabled]="!connected() || busy()"
+              (onClick)="checkQuery()"
+            />
+            <p-button
+              label="Run report"
+              icon="pi pi-play"
+              [disabled]="!connected() || !queryReadAuthorized() || busy()"
+              (onClick)="runQuery()"
+            />
+          } @else {
+            <p-button
+              label="Run report"
+              icon="pi pi-play"
+              [disabled]="!connected() || busy()"
+              (onClick)="run(1, true)"
+            />
+          }
+        </div>
+      </div>
+    </section>
+  </div>
+</section>

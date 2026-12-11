@@ -2,156 +2,268 @@
   <div class="page-heading">
     <div>
       <h1 id="item-lookup-title">Items</h1>
-      <p>Find an item by code.</p>
+      <p>Item master data from the connected SAP company</p>
     </div>
-    @if (canWrite()) {
-      <p-button label="New item" icon="pi pi-plus" (onClick)="newItem()" />
-    }
+    <div class="heading-actions">
+      <p-button
+        label="Refresh"
+        icon="pi pi-refresh"
+        [text]="true"
+        [disabled]="catalogLoading()"
+        (onClick)="loadPage(1, true)"
+      />
+      @if (canWrite()) {
+        <p-button label="New item" icon="pi pi-plus" (onClick)="newItem()" />
+      }
+    </div>
   </div>
-  <section class="lookup-workspace" aria-label="Item search">
-    <form (submit)="submit($event)" novalidate>
-      <label for="item-code">Item code</label>
-      <div class="search-row">
+  <section class="catalog-workspace" aria-label="SAP items">
+    <div class="catalog-toolbar">
+      <form class="catalog-search" (submit)="loadPage(1, false, $event)" role="search">
+        <label class="sr-only" for="catalog-query">Search </label>
+        <i class="pi pi-search" aria-hidden="true"></i>
         <input
-          id="item-code"
+          id="catalog-query"
           pInputText
-          type="text"
+          type="search"
           autocomplete="off"
           spellcheck="false"
-          aria-required="true"
-          placeholder="Item code"
-          [formControl]="itemCode"
-          [attr.aria-invalid]="itemCode.touched && itemCode.invalid"
-          [attr.aria-describedby]="itemCode.touched && itemCode.invalid ? 'item-code-error' : null"
+          maxlength="100"
+          placeholder="Search code or name"
+          [formControl]="catalogSearch"
         />
+        <p-button type="submit" label="Search" />
+      </form>
+      <div class="catalog-controls">
+        <label for="catalog-filter">Filter</label>
+        <select id="catalog-filter" [formControl]="filterBy" (change)="loadPage(1)">
+          <option value="all">Code or name</option>
+          <option value="code">Code only</option>
+          <option value="name">Name only</option>
+        </select>
+        <label for="catalog-sort">Sort</label>
+        <select id="catalog-sort" [formControl]="sortBy" (change)="loadPage(1)">
+          <option value="name">Item name</option>
+          <option value="code">Item code</option>
+        </select>
         <p-button
-          type="submit"
-          label="Search"
-          icon="pi pi-search"
-          [loading]="loading()"
-          [disabled]="loading()"
+          [icon]="descending() ? 'pi pi-sort-alpha-down-alt' : 'pi pi-sort-alpha-down'"
+          [text]="true"
+          [ariaLabel]="descending() ? 'Sort descending' : 'Sort ascending'"
+          (onClick)="toggleSortDirection()"
         />
       </div>
-      @if (itemCode.touched && itemCode.invalid) {
-        <p id="item-code-error" class="field-message error-text">{{ validationMessage() }}</p>
-      }
-    </form>
-  </section>
-  <div class="result-region" aria-live="polite" [attr.aria-busy]="loading()">
-    @if (notice(); as message) {
-      <p class="field-message" role="status">{{ message }}</p>
-    }
-    @if (loading()) {
-      <article class="item-result" role="status" aria-label="Loading item">
-        <div class="skeleton-section item-skeleton" aria-hidden="true">
-          <p-skeleton width="4rem" /><p-skeleton width="70%" height="2rem" /><p-skeleton
-            width="6rem"
-          />
-          <div class="skeleton-grid">
-            @for (slot of [1, 2, 3, 4, 5, 6]; track slot) {
-              <p-skeleton width="100%" height="3rem" />
-            }
-          </div>
-        </div>
-      </article>
-    } @else if (error(); as currentError) {
-      <div
-        class="state-panel"
-        [class.error]="currentError.code !== 'ITEM_NOT_FOUND'"
-        [class.not-found]="currentError.code === 'ITEM_NOT_FOUND'"
-        role="alert"
-      >
-        <span class="state-code">{{ currentError.code }}</span
-        ><strong>{{
-          currentError.code === 'ITEM_NOT_FOUND' ? 'Item not found' : 'Lookup unavailable'
-        }}</strong
-        ><span>{{ currentError.message }}</span>
+    </div>
+    @if (catalogError(); as listError) {
+      <div class="state-panel error" role="alert">
+        <span class="state-code">{{ listError.code }}</span>
+        <strong>Items unavailable</strong><span>{{ listError.message }}</span>
       </div>
-    } @else if (item(); as currentItem) {
-      <article class="item-result">
-        <header>
-          <div>
-            <span class="eyebrow">Item group {{ currentItem.itemGroup }}</span>
-            <h2>{{ currentItem.itemName }}</h2>
-            <code>{{ currentItem.itemCode }}</code>
-          </div>
-          <p-tag
-            [value]="currentItem.active ? 'Active' : 'Inactive'"
-            [severity]="currentItem.active ? 'success' : 'warn'"
-          />
-        </header>
-        <dl class="item-attributes">
-          <div>
-            <dt>Inventory</dt>
-            <dd>{{ currentItem.inventoryItem ? 'Yes' : 'No' }}</dd>
-          </div>
-          <div>
-            <dt>Manufacturer code</dt>
-            <dd>{{ currentItem.manufacturerCode }}</dd>
-          </div>
-          <div>
-            <dt>Sales</dt>
-            <dd>{{ currentItem.salesItem ? 'Yes' : 'No' }}</dd>
-          </div>
-          <div>
-            <dt>Purchase</dt>
-            <dd>{{ currentItem.purchaseItem ? 'Yes' : 'No' }}</dd>
-          </div>
-          <div>
-            <dt>Inventory UoM</dt>
-            <dd>{{ currentItem.inventoryUom ?? '—' }}</dd>
-          </div>
-          <div>
-            <dt>Valid</dt>
-            <dd>{{ currentItem.valid ? 'Yes' : 'No' }}</dd>
-          </div>
-          <div>
-            <dt>Frozen</dt>
-            <dd>{{ currentItem.frozen ? 'Yes' : 'No' }}</dd>
-          </div>
-          <div>
-            <dt>Valid from / to</dt>
-            <dd>{{ currentItem.validFrom ?? '—' }} / {{ currentItem.validTo ?? '—' }}</dd>
-          </div>
-          <div>
-            <dt>Frozen from / to</dt>
-            <dd>{{ currentItem.frozenFrom ?? '—' }} / {{ currentItem.frozenTo ?? '—' }}</dd>
-          </div>
-        </dl>
-        <footer>
-          @if (canWrite()) {
-            <div class="item-actions">
-              <p-button label="Edit" icon="pi pi-pencil" [text]="true" (onClick)="editItem()" />
-              <p-button
-                [label]="confirmRemoval() ? 'Confirm removal' : 'Remove'"
-                icon="pi pi-trash"
-                severity="danger"
-                [text]="true"
-                (onClick)="removeItem()"
-              />
-              @if (confirmRemoval()) {
-                <p-button label="Keep item" [text]="true" (onClick)="confirmRemoval.set(false)" />
+    }
+    <div class="catalog-table-wrap" [attr.aria-busy]="catalogLoading()">
+      <table class="catalog-table">
+        <thead>
+          <tr>
+            <th scope="col">Item</th>
+            <th scope="col">Code</th>
+            <th scope="col">Group</th>
+            <th scope="col">Inventory UoM</th>
+            <th scope="col">Use</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          @if (catalogLoading() && !catalog()) {
+            @for (row of [1, 2, 3, 4, 5, 6]; track row) {
+              <tr>
+                <td colspan="6"><p-skeleton width="100%" height="1.6rem" /></td>
+              </tr>
+            }
+          } @else if (catalog(); as result) {
+            @for (row of result.items; track row.itemCode) {
+              <tr>
+                <td>
+                  <button class="item-link" type="button" (click)="openItem(row.itemCode)">
+                    {{ row.itemName }}
+                  </button>
+                </td>
+                <td class="item-code">{{ row.itemCode }}</td>
+                <td>{{ row.itemGroup }}</td>
+                <td>{{ row.inventoryUom || '—' }}</td>
+                <td class="usage-cell">
+                  @if (row.inventoryItem) {
+                    <span>Inventory</span>
+                  }
+                  @if (row.salesItem) {
+                    <span>Sales</span>
+                  }
+                  @if (row.purchaseItem) {
+                    <span>Purchase</span>
+                  }
+                  @if (!row.inventoryItem && !row.salesItem && !row.purchaseItem) {
+                    <span>—</span>
+                  }
+                </td>
+                <td>
+                  <p-tag
+                    [value]="row.active ? 'Active' : 'Inactive'"
+                    [severity]="row.active ? 'success' : 'warn'"
+                  />
+                </td>
+              </tr>
+            } @empty {
+              <tr>
+                <td colspan="6" class="catalog-empty">No items match this search.</td>
+              </tr>
+            }
+          } @else {
+            <tr>
+              <td colspan="6" class="catalog-empty">Connect to SAP to load items.</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <footer class="catalog-footer">
+      <span>Showing {{ firstVisible() }}–{{ lastVisible() }} of {{ catalog()?.total ?? 0 }}</span>
+      <div class="catalog-pages">
+        <label for="catalog-page-size">Rows</label>
+        <select id="catalog-page-size" [formControl]="pageSize" (change)="loadPage(1)">
+          <option [ngValue]="15">15</option>
+          <option [ngValue]="30">30</option>
+        </select>
+        <p-button
+          icon="pi pi-chevron-left"
+          [text]="true"
+          ariaLabel="Previous page"
+          [disabled]="catalogLoading() || !catalog() || catalog()!.page <= 1"
+          (onClick)="loadPage(catalog()!.page - 1)"
+        />
+        <span>Page {{ catalog()?.page ?? 1 }} of {{ pageCount() }}</span>
+        <p-button
+          icon="pi pi-chevron-right"
+          [text]="true"
+          ariaLabel="Next page"
+          [disabled]="catalogLoading() || !catalog() || catalog()!.page >= pageCount()"
+          (onClick)="loadPage(catalog()!.page + 1)"
+        />
+      </div>
+    </footer>
+  </section>
+  @if (loading() || error() || item() || notice()) {
+    <div class="result-region" aria-live="polite" [attr.aria-busy]="loading()">
+      @if (notice(); as message) {
+        <p class="field-message" role="status">{{ message }}</p>
+      }
+      @if (loading()) {
+        <article class="item-result" role="status" aria-label="Loading item">
+          <div class="skeleton-section item-skeleton" aria-hidden="true">
+            <p-skeleton width="4rem" /><p-skeleton width="70%" height="2rem" /><p-skeleton
+              width="6rem"
+            />
+            <div class="skeleton-grid">
+              @for (slot of [1, 2, 3, 4, 5, 6]; track slot) {
+                <p-skeleton width="100%" height="3rem" />
               }
             </div>
-          } @else {
-            Read-only response from the authenticated SAP host.
-          }
-        </footer>
-      </article>
-    } @else {
-      <div class="empty-state">
-        <span class="empty-glyph pi pi-search" aria-hidden="true"></span
-        ><strong>Find an item</strong><span>Enter an item code to view its SAP record.</span>
-      </div>
-    }
-  </div>
-  @if (!canWrite()) {
-    <p class="field-message">Item changes are unavailable under the current SAP profile.</p>
+          </div>
+        </article>
+      } @else if (error(); as currentError) {
+        <div
+          class="state-panel"
+          [class.error]="currentError.code !== 'ITEM_NOT_FOUND'"
+          [class.not-found]="currentError.code === 'ITEM_NOT_FOUND'"
+          role="alert"
+        >
+          <span class="state-code">{{ currentError.code }}</span
+          ><strong>{{
+            currentError.code === 'ITEM_NOT_FOUND' ? 'Item not found' : 'Lookup unavailable'
+          }}</strong
+          ><span>{{ currentError.message }}</span>
+        </div>
+      } @else if (item(); as currentItem) {
+        <article class="item-result">
+          <header>
+            <div>
+              <span class="eyebrow">Item group {{ currentItem.itemGroup }}</span>
+              <h2>{{ currentItem.itemName }}</h2>
+              <code>{{ currentItem.itemCode }}</code>
+            </div>
+            <p-tag
+              [value]="currentItem.active ? 'Active' : 'Inactive'"
+              [severity]="currentItem.active ? 'success' : 'warn'"
+            />
+          </header>
+          <dl class="item-attributes">
+            <div>
+              <dt>Inventory</dt>
+              <dd>{{ currentItem.inventoryItem ? 'Yes' : 'No' }}</dd>
+            </div>
+            <div>
+              <dt>Manufacturer code</dt>
+              <dd>{{ currentItem.manufacturerCode }}</dd>
+            </div>
+            <div>
+              <dt>Sales</dt>
+              <dd>{{ currentItem.salesItem ? 'Yes' : 'No' }}</dd>
+            </div>
+            <div>
+              <dt>Purchase</dt>
+              <dd>{{ currentItem.purchaseItem ? 'Yes' : 'No' }}</dd>
+            </div>
+            <div>
+              <dt>Inventory UoM</dt>
+              <dd>{{ currentItem.inventoryUom ?? '—' }}</dd>
+            </div>
+            <div>
+              <dt>Valid</dt>
+              <dd>{{ currentItem.valid ? 'Yes' : 'No' }}</dd>
+            </div>
+            <div>
+              <dt>Frozen</dt>
+              <dd>{{ currentItem.frozen ? 'Yes' : 'No' }}</dd>
+            </div>
+            <div>
+              <dt>Valid from / to</dt>
+              <dd>{{ currentItem.validFrom ?? '—' }} / {{ currentItem.validTo ?? '—' }}</dd>
+            </div>
+            <div>
+              <dt>Frozen from / to</dt>
+              <dd>{{ currentItem.frozenFrom ?? '—' }} / {{ currentItem.frozenTo ?? '—' }}</dd>
+            </div>
+          </dl>
+          <footer>
+            @if (canWrite()) {
+              <div class="item-actions">
+                <p-button label="Edit" icon="pi pi-pencil" [text]="true" (onClick)="editItem()" />
+                <p-button
+                  [label]="confirmRemoval() ? 'Confirm removal' : 'Remove'"
+                  icon="pi pi-trash"
+                  severity="danger"
+                  [text]="true"
+                  (onClick)="removeItem()"
+                />
+                @if (confirmRemoval()) {
+                  <p-button label="Keep item" [text]="true" (onClick)="confirmRemoval.set(false)" />
+                }
+              </div>
+            } @else {
+              Read-only response from the authenticated SAP host.
+            }
+          </footer>
+        </article>
+      }
+    </div>
   }
   @if (editing(); as mode) {
     <section class="item-editor" aria-label="Item details">
       <h2>{{ mode === 'create' ? 'New item' : 'Edit item' }}</h2>
       <div class="editor-grid">
+        @if (mode === 'create') {
+          <label
+            >Item code <input pInputText type="text" [formControl]="itemCode" maxlength="50"
+          /></label>
+        }
         <label
           >Item name <input pInputText type="text" [formControl]="itemName" maxlength="200"
         /></label>

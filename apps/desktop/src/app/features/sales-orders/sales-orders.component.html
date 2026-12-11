@@ -5,6 +5,13 @@
       <p>Create, retrieve, update due date, or cancel an order.</p>
     </div>
     <p-button label="New order" icon="pi pi-plus" [disabled]="!canWrite()" (onClick)="newOrder()" />
+    <p-button
+      label="Import POS JSON"
+      icon="pi pi-file-import"
+      [disabled]="!canWrite()"
+      [text]="true"
+      (onClick)="importVisible.set(!importVisible())"
+    />
   </div>
 
   <form class="order-toolbar" (submit)="lookup($event)" aria-label="Find sales order">
@@ -18,6 +25,24 @@
       [disabled]="!canRead() || loading()"
     />
   </form>
+
+  @if (importVisible()) {
+    <section class="pos-import" aria-label="POS order import">
+      <label for="pos-order-json">POS order JSON</label>
+      <textarea
+        id="pos-order-json"
+        [formControl]="importJson"
+        rows="6"
+        spellcheck="false"
+        autocomplete="off"
+      ></textarea>
+      <p>
+        Load one order for review. The external reference is StoreCode-OrderNo. Check SAP for an
+        existing reference before creating.
+      </p>
+      <p-button label="Load for review" icon="pi pi-arrow-right" (onClick)="loadPosOrder()" />
+    </section>
+  }
 
   @if (!canRead()) {
     <p class="profile-note">Sales order access is disabled by the current SAP profile.</p>
@@ -47,11 +72,44 @@
   } @else if (creating() || order()) {
     <section class="order-workspace" aria-label="Sales order details">
       <header class="order-heading">
-        <h2>{{ creating() ? 'New sales order' : 'Sales order ' + order()?.docNum }}</h2>
+        <h2>
+          {{
+            creating()
+              ? importDraft()
+                ? 'POS sales order preview'
+                : 'New sales order'
+              : 'Sales order ' + order()?.docNum
+          }}
+        </h2>
         @if (order(); as currentOrder) {
           <p-tag [value]="currentOrder.status" severity="info" />
         }
       </header>
+      @if (importDraft(); as imported) {
+        <div class="import-summary">
+          <strong>External reference {{ imported.externalReference }}</strong>
+          <span
+            >Posting date {{ imported.postingDate }} · Warehouse
+            {{ imported.lines[0].warehouseCode }}</span
+          >
+          @if (imported.shippingAddress) {
+            <span>Ship to {{ imported.shippingAddress }}</span>
+          }
+          @if (imported.comments) {
+            <span>Comments {{ imported.comments }}</span>
+          }
+          <span
+            >Prices are after VAT. Confirm customer, warehouse, tax, and pricing in SAP before
+            creating.</span
+          >
+          @if (importAttempted()) {
+            <span>Creation was attempted. Check SAP for this reference before trying again.</span>
+          }
+        </div>
+      }
+      @if (order()?.externalReference; as reference) {
+        <p class="profile-note">External reference {{ reference }}</p>
+      }
       <div class="order-fields">
         <label for="customer-code"
           >Customer code
@@ -62,7 +120,7 @@
             autocomplete="off"
             maxlength="15"
             [formControl]="customerCode"
-            [readOnly]="!creating() || !!testScope()"
+            [readOnly]="!creating() || !!testScope() || !!importDraft()"
           />
         </label>
         <label for="order-due-date"
@@ -72,7 +130,11 @@
             pInputText
             type="date"
             [formControl]="dueDate"
-            [readOnly]="creating() ? !canWrite() : !canModify() || order()?.status !== 'Open'"
+            [readOnly]="
+              creating()
+                ? !canWrite() || !!importDraft()
+                : !canModify() || order()?.status !== 'Open'
+            "
           />
         </label>
       </div>
@@ -86,7 +148,11 @@
           <tr>
             <th scope="col">Item code</th>
             <th scope="col" class="numeric">Quantity</th>
-            @if (creating()) {
+            @if (importDraft()) {
+              <th scope="col" class="numeric">Price incl. VAT</th>
+              <th scope="col">Warehouse</th>
+            }
+            @if (creating() && !importDraft()) {
               <th scope="col"><span class="sr-only">Action</span></th>
             }
           </tr>
@@ -96,7 +162,11 @@
             <tr>
               <td>{{ line.itemCode }}</td>
               <td class="numeric">{{ line.quantity }}</td>
-              @if (creating()) {
+              @if (importDraft()) {
+                <td class="numeric">{{ line.priceAfterVat }}</td>
+                <td>{{ line.warehouseCode }}</td>
+              }
+              @if (creating() && !importDraft()) {
                 <td>
                   <p-button
                     icon="pi pi-times"
@@ -110,13 +180,15 @@
             </tr>
           } @empty {
             <tr>
-              <td [attr.colspan]="creating() ? 3 : 2" class="empty-line">No items added.</td>
+              <td [attr.colspan]="importDraft() ? 4 : creating() ? 3 : 2" class="empty-line">
+                No items added.
+              </td>
             </tr>
           }
         </tbody>
       </table>
 
-      @if (creating()) {
+      @if (creating() && !importDraft()) {
         <form class="line-entry" (submit)="addLine($event)" aria-label="Add order line">
           <label for="line-item"
             >Item code
@@ -151,7 +223,7 @@
             label="Create order"
             icon="pi pi-check"
             [loading]="loading()"
-            [disabled]="!canWrite() || !lines().length"
+            [disabled]="!canWrite() || !lines().length || importAttempted()"
             (onClick)="saveNew()"
           />
           <p-button label="Discard" [text]="true" (onClick)="reset()" />

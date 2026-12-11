@@ -32,6 +32,41 @@
   color: var(--text-strong);
 }
 
+.pos-import {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 850px;
+  margin-top: var(--space-3);
+  font-size: 13px;
+}
+
+.pos-import textarea {
+  width: 100%;
+  min-height: 110px;
+  padding: var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--text-default);
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  resize: vertical;
+}
+
+.pos-import p,
+.import-summary span {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.import-summary {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  font-size: 13px;
+}
+
 .order-skeleton,
 .order-workspace {
   margin-top: var(--space-5);
